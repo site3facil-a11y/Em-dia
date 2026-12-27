@@ -108,6 +108,15 @@ export interface FiltrosParcela {
   ordenacao?: 'vencimento_asc' | 'vencimento_desc' | 'valor_asc' | 'valor_desc' | 'descricao_asc';
 }
 
+export interface Receita {
+  id: number;
+  descricao: string;
+  valor: number; // Em centavos (INTEGER)
+  data: string; // YYYY-MM-DD
+  observacoes?: string | null;
+  data_criacao: string;
+}
+
 export interface DashboardMetrics {
   totalPagoMes: number;
   totalAPagarMes: number;
@@ -122,6 +131,10 @@ export interface DashboardMetrics {
   totalReservasMes: number;
   residualMes: number; // Diferença entre valor previsto e valor pago das contas pagas do mês (+ sobra/desconto, - juros/acréscimo)
   reservaAcumuladaTotal: number; // Soma acumulada de economias + resíduos líquidos
+
+  // Receitas e Saldo do Mês
+  totalReceitasMes: number;
+  saldoMes: number; // totalReceitasMes - totalGastosMes
 
   gastosPorCategoria: {
     categoria_id: number;
@@ -138,6 +151,7 @@ export interface DashboardMetrics {
     total: number;
     gastos: number;
     economias: number;
+    receitas: number;
     tipoMes: 'passado' | 'atual' | 'futuro';
   }[];
   proximosVencimentos: Parcela[];

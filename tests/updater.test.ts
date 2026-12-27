@@ -1,6 +1,16 @@
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect } from 'vitest';
 import { compararVersoes } from '../src/utils/versao';
-import { checarAtualizacaoAuto, adiarAvisoAtualizacao, limparIntervaloChecagem } from '../src/utils/autoUpdater';
+import {
+  checarAtualizacaoAuto,
+  adiarAvisoAtualizacao,
+  limparIntervaloChecagem,
+  registrarAtualizacaoAplicada,
+  consumirConfirmacaoAtualizacao,
+  resumirNotasVersao,
+  URL_VERSION_JSON,
+} from '../src/utils/autoUpdater';
 
 describe('compararVersoes e validação de releases', () => {
   it('deve comparar versões semânticas corretamente com ou sem prefixo v', () => {
@@ -320,3 +330,104 @@ describe('compararVersoes e validação de releases', () => {
   });
 });
 
+describe('Experiência de Atualização (aviso, progresso, erro e confirmação)', () => {
+  const criarMockStorage = (dadosIniciais: Record<string, string> = {}) => {
+    const store: Record<string, string> = { ...dadosIniciais };
+    return {
+      getItem: (k: string) => (k in store ? store[k] : null),
+      setItem: (k: string, v: string) => {
+        store[k] = v;
+      },
+      dump: () => store,
+    };
+  };
+
+  it('deve confirmar a versão nova uma única vez após atualização aplicada', () => {
+    const storage = criarMockStorage({ versao_instalada_anterior: '1.0.10' });
+
+    // Registra atualização aplicada antes do reinício
+    registrarAtualizacaoAplicada('v1.0.11', storage);
+
+    // Ao abrir na nova versão, exibe confirmação e consome a flag
+    expect(consumirConfirmacaoAtualizacao('1.0.11', storage)).toBe('1.0.11');
+    // Na abertura seguinte, não repete o aviso
+    expect(consumirConfirmacaoAtualizacao('1.0.11', storage)).toBeNull();
+  });
+
+  it('não deve exibir confirmação de atualização na primeira instalação do app', () => {
+    const storage = criarMockStorage();
+    expect(consumirConfirmacaoAtualizacao('1.0.11', storage)).toBeNull();
+    expect(storage.getItem('versao_instalada_anterior')).toBe('1.0.11');
+  });
+
+  it('deve detectar atualização mesmo quando só versao_instalada_anterior era menor', () => {
+    const storage = criarMockStorage({ versao_instalada_anterior: '1.0.9' });
+    expect(consumirConfirmacaoAtualizacao('1.0.10', storage)).toBe('1.0.10');
+    expect(consumirConfirmacaoAtualizacao('1.0.10', storage)).toBeNull();
+  });
+
+  it('deve resumir notas da versão de forma curta e legível', () => {
+    expect(resumirNotasVersao('')).toBe('');
+    expect(resumirNotasVersao('- Melhorias no visual\n- Correção de bugs')).toBe(
+      'Melhorias no visual • Correção de bugs'
+    );
+    const textoLongo = 'A'.repeat(150);
+    const resumo = resumirNotasVersao(textoLongo, 60);
+    expect(resumo.length).toBeLessThanOrEqual(60);
+    expect(resumo.endsWith('…')).toBe(true);
+  });
+
+  it('deve manter o endereço oficial de consulta sem alterações', () => {
+    expect(URL_VERSION_JSON).toBe('https://site3facil-a11y.github.io/Em-dia/version.json');
+  });
+
+  it('deve manter o aviso inicial com título, versão, resumo e botões Atualizar agora e Depois', () => {
+    const banner = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/BannerAtualizacaoDiscreta.tsx'),
+      'utf-8'
+    );
+    expect(banner).toContain('Atualização disponível');
+    expect(banner).toContain('Atualizar agora');
+    expect(banner).toContain('Depois');
+    expect(banner).toContain('resumirNotasVersao');
+    expect(banner).toContain('Ver download');
+    expect(banner).toContain('instalada por fora');
+  });
+
+  it('deve manter o modal com progresso contínuo, bloqueio de fechamento, erro simples e Tentar de novo', () => {
+    const modal = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ModalAtualizacao.tsx'),
+      'utf-8'
+    );
+    expect(modal).toContain('Atualização disponível');
+    expect(modal).toContain('Atualizar agora');
+    expect(modal).toContain('Depois');
+    expect(modal).toContain('Tentar de novo');
+    expect(modal).toContain('Seus dados continuam salvos com segurança');
+    expect(modal).toContain('Aguarde a atualização terminar');
+    expect(modal).toContain('beforeunload');
+    expect(modal).toContain('registrarAtualizacaoAplicada');
+    expect(modal).toContain('Baixar nova versão');
+    expect(modal).toContain('Ver detalhes técnicos');
+  });
+
+  it('deve manter Ajustes com versão atual e botão Verificar atualização respondendo certo nos dois casos', () => {
+    const config = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ConfiguracoesView.tsx'),
+      'utf-8'
+    );
+    expect(config).toContain('Versão {__APP_VERSION__}');
+    expect(config).toContain('Verificar atualização');
+    expect(config).toContain('Você já está na versão mais recente');
+    expect(config).toContain('setModalAtualizacaoAberto(true)');
+    expect(config).toContain('onAdiarAtualizacao');
+  });
+
+  it('deve integrar confirmação pós-atualização e início automático no App.tsx', () => {
+    const app = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
+    expect(app).toContain('consumirConfirmacaoAtualizacao');
+    expect(app).toContain('Aplicativo atualizado para');
+    expect(app).toContain('iniciarAutomaticamente={iniciarAtualizacaoAuto}');
+    expect(app).toContain('adiarAvisoAtualizacao');
+  });
+});

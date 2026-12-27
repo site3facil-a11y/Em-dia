@@ -42,6 +42,7 @@ import {
 import { formatarMoeda, getHojeString } from '../utils/formatters';
 import { ModalAtualizacao, ReleaseInfo } from './ModalAtualizacao';
 import { ModalBase } from './ModalBase';
+import { CardSenhaAcesso } from './CardSenhaAcesso';
 import { compararVersoes } from '../utils/versao';
 import {
   obterContasComLembrete,
@@ -64,6 +65,7 @@ import {
 import { exportarOuCompartilharArquivo } from '../utils/fileExport';
 import {
   checarAtualizacaoAuto,
+  adiarAvisoAtualizacao,
   limparIntervaloChecagem,
   ResultadoChecagemAtualizacao,
 } from '../utils/autoUpdater';
@@ -78,6 +80,8 @@ interface ConfiguracoesViewProps {
   onCriarPorquinho?: () => void;
   onAbrirLembretesHoje?: () => void;
   onAtualizacaoEncontrada?: (res: ResultadoChecagemAtualizacao) => void;
+  onAdiarAtualizacao?: (versao: string) => void;
+  onBloquearAgora?: () => void;
 }
 
 export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
@@ -85,8 +89,11 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
   onCriarPorquinho,
   onAbrirLembretesHoje,
   onAtualizacaoEncontrada,
+  onAdiarAtualizacao,
+  onBloquearAgora,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [logo3facilDisponivel, setLogo3facilDisponivel] = useState(true);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
   const [erro, setErro] = useState<string | null>(null);
   const [processando, setProcessando] = useState(false);
@@ -410,17 +417,12 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         onAtualizacaoEncontrada?.(resultado);
         setReleaseEncontrada(resultado.release);
         setModalAtualizacaoAberto(true);
-
-        if (resultado.exigeNovoApk) {
-          setErro(
-            `Esta atualização exige instalar o APK mais recente (versão ${resultado.versao}).`
-          );
-        }
         return;
       }
 
       // Se não encontrou versão superior via checagem semântica
-      notificarSucesso(`Você já está na versão mais recente (${__APP_VERSION__})`);
+      const versaoAtualLimpa = __APP_VERSION__.replace(/^v/i, '');
+      notificarSucesso(`Você já está na versão mais recente (v${versaoAtualLimpa}).`);
     } catch (err: any) {
       console.error('Erro ao verificar atualizações:', err);
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
@@ -577,41 +579,8 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         </div>
       </div>
 
-      {/* Card Desenvolvido por 3facil.com em Destaque */}
-      <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-blue-50 via-indigo-50/70 to-slate-50 dark:from-slate-900 dark:via-blue-950/40 dark:to-slate-900 border-2 border-blue-200 dark:border-blue-800/70 shadow-sm flex items-center justify-between flex-wrap gap-4">
-        <div className="flex items-center gap-3.5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center shadow-md shadow-blue-500/25 flex-shrink-0">
-            <Globe className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-blue-600 dark:text-blue-400">
-                Créditos do Aplicativo
-              </span>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300">
-                <Sparkles className="w-3 h-3 text-amber-500 fill-amber-500" />
-                Oficial
-              </span>
-            </div>
-            <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight mt-0.5">
-              Desenvolvido pela <span className="text-blue-600 dark:text-blue-400 underline decoration-blue-400/40 underline-offset-4">3facil.com</span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Soluções inteligentes, acessíveis e focadas em simplicidade.
-            </p>
-          </div>
-        </div>
-
-        <a
-          href="https://3facil.com"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 active:scale-95 text-white font-extrabold text-xs shadow-md shadow-blue-600/20 transition-all cursor-pointer"
-        >
-          <Globe className="w-4 h-4" />
-          <span>Acessar 3facil.com</span>
-        </a>
-      </div>
+      {/* Senha de Acesso (PIN local e biometria opcional) */}
+      <CardSenhaAcesso onBloquearAgora={onBloquearAgora} />
 
       {/* Card Porquinho de Economias (Metas Parceladas) */}
       <div className="bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950 p-5 rounded-3xl border border-emerald-800/40 text-white shadow-lg space-y-3">
@@ -1380,10 +1349,48 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
         </div>
       </ModalBase>
 
+      {/* Créditos discretos do desenvolvedor */}
+      <div className="pt-2 pb-1">
+        <a
+          href="https://www.3facil.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="flex items-center justify-center gap-3 px-4 py-3 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors cursor-pointer"
+        >
+          {/* Espaço reservado para o logotipo oficial da 3facil (public/3facil-logo.png) */}
+          <div className="w-9 h-9 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center flex-shrink-0 overflow-hidden">
+            {logo3facilDisponivel && (
+              <img
+                src="./3facil-logo.png"
+                alt="Logotipo 3facil"
+                className="w-full h-full object-contain p-1"
+                onError={() => setLogo3facilDisponivel(false)}
+              />
+            )}
+          </div>
+          <div className="text-left leading-tight">
+            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 block">
+              3facil.com
+            </span>
+            <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+              Desenvolvido pela 3facil
+            </span>
+          </div>
+        </a>
+      </div>
+
       {/* Modal de Atualização do GitHub */}
       <ModalAtualizacao
         aberto={modalAtualizacaoAberto}
         onFechar={() => setModalAtualizacaoAberto(false)}
+        onAdiar={() => {
+          const v = releaseEncontrada?.version || releaseEncontrada?.tag_name || '';
+          if (v) {
+            adiarAvisoAtualizacao(v);
+            onAdiarAtualizacao?.(v);
+          }
+          setModalAtualizacaoAberto(false);
+        }}
         release={releaseEncontrada}
         versaoAtual={__APP_VERSION__}
       />

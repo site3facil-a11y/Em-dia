@@ -15,9 +15,11 @@ import { ModalNovaConta } from './components/ModalNovaConta';
 import { ModalCriarPorquinho } from './components/ModalCriarPorquinho';
 import { BannerAtualizacaoDiscreta } from './components/BannerAtualizacaoDiscreta';
 import { ModalAtualizacao, ReleaseInfo } from './components/ModalAtualizacao';
+import { CheckCircle2, X } from 'lucide-react';
 import {
   checarAtualizacaoAuto,
   adiarAvisoAtualizacao,
+  consumirConfirmacaoAtualizacao,
   ResultadoChecagemAtualizacao,
 } from './utils/autoUpdater';
 import { ModalPagarParcela } from './components/ModalPagarParcela';
@@ -29,6 +31,9 @@ import { ModalDetalhesConta } from './components/ModalDetalhesConta';
 import { ModalConfirmacao } from './components/ModalConfirmacao';
 import { SplashScreen } from './components/SplashScreen';
 import { ModalLembretesHoje } from './components/ModalLembretesHoje';
+import { ModalReceita } from './components/ModalReceita';
+import { TelaBloqueioSenha } from './components/TelaBloqueioSenha';
+import { isSenhaAtiva } from './utils/senhaAcesso';
 
 import {
   Categoria,
@@ -36,6 +41,7 @@ import {
   Parcela,
   ParcelamentoItem,
   DashboardMetrics,
+  Receita,
 } from './types';
 import {
   listarCategorias,
@@ -60,6 +66,12 @@ import {
   registrarNotificacaoEnviadaNoBanco,
   verificarERepararParcelas,
   recalcularTotaisContas,
+  listarReceitas,
+  criarReceita,
+  atualizarReceita,
+  excluirReceita,
+  NovaReceitaInput,
+  EditarReceitaInput,
 } from './db/repository';
 import { getMesAnoAtual, getHojeString, dispararConfetes } from './utils/formatters';
 import {
@@ -103,13 +115,15 @@ export default function App() {
   const [abaAtiva, setAbaAtiva] = useState<string>('inicio');
   const [mesSelecionado, setMesSelecionado] = useState<string>(getMesAnoAtual());
 
-  // Splash Screen de Inicialização
+  // Splash Screen de Inicialização e bloqueio por senha
   const [splashConcluida, setSplashConcluida] = useState<boolean>(false);
+  const [bloqueadoPorSenha, setBloqueadoPorSenha] = useState<boolean>(() => isSenhaAtiva());
 
   // Dados do SQLite
   const [carregando, setCarregando] = useState<boolean>(true);
   const [categorias, setCategorias] = useState<Categoria[]>([]);
   const [parcelas, setParcelas] = useState<Parcela[]>([]);
+  const [receitas, setReceitas] = useState<Receita[]>([]);
   const [parcelamentos, setParcelamentos] = useState<ParcelamentoItem[]>([]);
   const [metricas, setMetricas] = useState<DashboardMetrics | null>(null);
 
@@ -119,6 +133,13 @@ export default function App() {
   const abrirNovaConta = useCallback(() => {
     setModalNovaContaKey((k) => k + 1);
     setModalNovaContaAberto(true);
+  }, []);
+  const [modalReceitaAberto, setModalReceitaAberto] = useState(false);
+  const [receitaEmEdicao, setReceitaEmEdicao] = useState<Receita | null>(null);
+  const [exclusaoReceitaPendente, setExclusaoReceitaPendente] = useState<Receita | null>(null);
+  const abrirNovaReceita = useCallback(() => {
+    setReceitaEmEdicao(null);
+    setModalReceitaAberto(true);
   }, []);
   const [modalPorquinhoAberto, setModalPorquinhoAberto] = useState(false);
   const [parcelaEmPagamento, setParcelaEmPagamento] = useState<Parcela | null>(null);
@@ -136,7 +157,10 @@ export default function App() {
   // Checagem automática e não-bloqueante de atualizações
   const [avisoAtualizacao, setAvisoAtualizacao] = useState<ResultadoChecagemAtualizacao | null>(null);
   const [modalAtualizacaoAberto, setModalAtualizacaoAberto] = useState(false);
+  const [iniciarAtualizacaoAuto, setIniciarAtualizacaoAuto] = useState(false);
   const [releaseAtualizacao, setReleaseAtualizacao] = useState<ReleaseInfo | null>(null);
+  const [versaoAtualizadaConfirmada, setVersaoAtualizadaConfirmada] = useState<string | null>(null);
+  const confirmacaoAtualizacaoChecadaRef = React.useRef(false);
 
   const carregarParcelamentos = useCallback(async () => {
     try {
@@ -150,17 +174,17 @@ export default function App() {
   const carregarDados = useCallback(async (atualizarParcelamentos = false) => {
     try {
       setCarregando(true);
-      const promessas: [Promise<Categoria[]>, Promise<Parcela[]>, Promise<DashboardMetrics>, Promise<ParcelamentoItem[] | null>] = [
+      const [cats, parcs, recs, mets, parts] = await Promise.all([
         listarCategorias(),
         listarParcelas({ mesAno: mesSelecionado, ordenacao: 'vencimento_asc' }),
+        listarReceitas(mesSelecionado),
         obterMetricasDashboard(mesSelecionado),
         atualizarParcelamentos || abaAtiva === 'parcelas' ? listarParcelamentos() : Promise.resolve(null),
-      ];
-
-      const [cats, parcs, mets, parts] = await Promise.all(promessas);
+      ]);
 
       setCategorias(cats);
       setParcelas(parcs);
+      setReceitas(recs);
       setMetricas(mets);
       if (parts) {
         setParcelamentos(parts);
@@ -209,6 +233,24 @@ export default function App() {
     }
   }, [splashConcluida, carregando, metricas]);
 
+  // Confirmação discreta quando o app abre logo após uma atualização
+  useEffect(() => {
+    if (!splashConcluida || bloqueadoPorSenha || confirmacaoAtualizacaoChecadaRef.current) return;
+    confirmacaoAtualizacaoChecadaRef.current = true;
+    const versaoConfirmada = consumirConfirmacaoAtualizacao(__APP_VERSION__);
+    if (versaoConfirmada) {
+      setVersaoAtualizadaConfirmada(versaoConfirmada);
+    }
+  }, [splashConcluida, bloqueadoPorSenha]);
+
+  useEffect(() => {
+    if (!versaoAtualizadaConfirmada) return;
+    const timer = setTimeout(() => {
+      setVersaoAtualizadaConfirmada(null);
+    }, 6500);
+    return () => clearTimeout(timer);
+  }, [versaoAtualizadaConfirmada]);
+
   // Reagendamento ao voltar do segundo plano (appStateChange) ou tela visível
   useEffect(() => {
     let handleListener: any = null;
@@ -256,7 +298,7 @@ export default function App() {
   // Tarefas opcionais (reparar parcelas, recalcular totais, reagendar notificações, resumo de atrasadas)
   // rodam DEPOIS da primeira tela, em segundo plano, cada uma com try/catch e console.error (Item 4)
   useEffect(() => {
-    if (!splashConcluida) return;
+    if (!splashConcluida || bloqueadoPorSenha) return;
 
     const timer = setTimeout(async () => {
       // 1. Recalcular totais de contas
@@ -325,7 +367,7 @@ export default function App() {
     }, 600);
 
     return () => clearTimeout(timer);
-  }, [splashConcluida, carregarDados]);
+  }, [splashConcluida, bloqueadoPorSenha, carregarDados]);
 
   useEffect(() => {
     if (abaAtiva === 'parcelas') {
@@ -481,20 +523,52 @@ export default function App() {
     }
   };
 
+  const handleSalvarNovaReceita = async (input: NovaReceitaInput): Promise<number> => {
+    const id = await criarReceita(input);
+    await carregarDados();
+    return id;
+  };
+
+  const handleSalvarEdicaoReceita = async (input: EditarReceitaInput): Promise<void> => {
+    await atualizarReceita(input);
+    await carregarDados();
+  };
+
+  const handleConfirmarExclusaoReceita = async (): Promise<void> => {
+    if (!exclusaoReceitaPendente) return;
+    await excluirReceita(exclusaoReceitaPendente.id);
+    setExclusaoReceitaPendente(null);
+    await carregarDados();
+  };
+
   const totalContas = React.useMemo(() => {
     return new Set(parcelas.map((p) => p.conta_id)).size;
   }, [parcelas]);
 
+  if (!splashConcluida) {
+    return (
+      <SplashScreen
+        onPronto={() => {
+          setBloqueadoPorSenha(isSenhaAtiva());
+          setSplashConcluida(true);
+          carregarDados();
+        }}
+      />
+    );
+  }
+
+  if (bloqueadoPorSenha) {
+    return (
+      <TelaBloqueioSenha
+        onDesbloquear={() => {
+          setBloqueadoPorSenha(false);
+        }}
+      />
+    );
+  }
+
   return (
     <>
-      {!splashConcluida && (
-        <SplashScreen
-          onPronto={() => {
-            setSplashConcluida(true);
-            carregarDados();
-          }}
-        />
-      )}
       <div
         className={`min-h-screen ${
           darkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-100 text-slate-900'
@@ -522,11 +596,34 @@ export default function App() {
         >
           {abaAtiva === 'inicio' && (
             <>
+              {versaoAtualizadaConfirmada && (
+                <div
+                  data-testid="confirmacao-atualizacao"
+                  className="mb-3 px-3.5 py-2.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800/70 text-emerald-900 dark:text-emerald-200 flex items-center justify-between gap-2.5 animate-in fade-in slide-in-from-top-2 duration-300"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+                    <p className="text-xs font-semibold truncate">
+                      Aplicativo atualizado para{' '}
+                      <span className="font-mono font-bold">v{versaoAtualizadaConfirmada}</span>
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setVersaoAtualizadaConfirmada(null)}
+                    aria-label="Fechar aviso"
+                    className="p-1 rounded-lg text-emerald-700/70 dark:text-emerald-300/70 hover:bg-emerald-100 dark:hover:bg-emerald-900/50 transition-colors cursor-pointer flex-shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              )}
               {avisoAtualizacao && (
                 <BannerAtualizacaoDiscreta
                   resultado={avisoAtualizacao}
                   onAtualizar={() => {
                     setReleaseAtualizacao(avisoAtualizacao.release);
+                    setIniciarAtualizacaoAuto(!avisoAtualizacao.exigeNovoApk);
                     setModalAtualizacaoAberto(true);
                   }}
                   onDepois={() => {
@@ -537,12 +634,19 @@ export default function App() {
               )}
               <ListaMinhasDespesas
                 parcelas={parcelas}
+                receitas={receitas}
                 metrics={metricas}
                 mesSelecionado={mesSelecionado}
                 setMesSelecionado={setMesSelecionado}
                 onPagarParcela={handlePagarParcelaRapido}
                 onDesfazerPagamento={handleDesfazerPagamento}
                 onNovaConta={abrirNovaConta}
+                onNovaReceita={abrirNovaReceita}
+                onEditarReceita={(rec) => {
+                  setReceitaEmEdicao(rec);
+                  setModalReceitaAberto(true);
+                }}
+                onExcluirReceita={(rec) => setExclusaoReceitaPendente(rec)}
                 onVerDetalhes={handleVerDetalhesConta}
                 onEditarParcela={handleEditarParcela}
                 onExcluirParcela={handleAbrirExclusaoParcela}
@@ -620,6 +724,15 @@ export default function App() {
                   setAvisoAtualizacao(res);
                   setReleaseAtualizacao(res.release);
                 }}
+                onAdiarAtualizacao={(versao) => {
+                  adiarAvisoAtualizacao(versao);
+                  setAvisoAtualizacao(null);
+                }}
+                onBloquearAgora={() => {
+                  if (isSenhaAtiva()) {
+                    setBloqueadoPorSenha(true);
+                  }
+                }}
               />
             </div>
           )}
@@ -634,6 +747,7 @@ export default function App() {
           temAtualizacao={avisoAtualizacao !== null}
           ocultar={
             modalNovaContaAberto ||
+            modalReceitaAberto ||
             modalPorquinhoAberto ||
             modalAtualizacaoAberto ||
             parcelaEmPagamento !== null ||
@@ -641,7 +755,8 @@ export default function App() {
             parcelaEmEdicao !== null ||
             parcelaEmExclusao !== null ||
             detalhesContaParcelas !== null ||
-            exclusaoPendente !== null
+            exclusaoPendente !== null ||
+            exclusaoReceitaPendente !== null
           }
         />
 
@@ -698,7 +813,18 @@ export default function App() {
         {modalAtualizacaoAberto && releaseAtualizacao && (
           <ModalAtualizacao
             aberto={modalAtualizacaoAberto}
-            onFechar={() => setModalAtualizacaoAberto(false)}
+            onFechar={() => {
+              setModalAtualizacaoAberto(false);
+              setIniciarAtualizacaoAuto(false);
+            }}
+            onAdiar={() => {
+              const v = releaseAtualizacao.version || releaseAtualizacao.tag_name || '';
+              if (v) adiarAvisoAtualizacao(v);
+              setModalAtualizacaoAberto(false);
+              setIniciarAtualizacaoAuto(false);
+              setAvisoAtualizacao(null);
+            }}
+            iniciarAutomaticamente={iniciarAtualizacaoAuto}
             release={releaseAtualizacao}
             versaoAtual={__APP_VERSION__}
           />
@@ -729,6 +855,28 @@ export default function App() {
           perigo={true}
           onConfirmar={handleConfirmarExclusao}
           onCancelar={() => setExclusaoPendente(null)}
+        />
+
+        <ModalReceita
+          aberto={modalReceitaAberto}
+          onFechar={() => {
+            setModalReceitaAberto(false);
+            setReceitaEmEdicao(null);
+          }}
+          receita={receitaEmEdicao}
+          onSalvarNova={handleSalvarNovaReceita}
+          onSalvarEdicao={handleSalvarEdicaoReceita}
+        />
+
+        <ModalConfirmacao
+          aberto={exclusaoReceitaPendente !== null}
+          titulo="Excluir Receita"
+          mensagem={`Deseja excluir a receita "${exclusaoReceitaPendente?.descricao}"?`}
+          textoConfirmar="Sim, Excluir"
+          textoCancelar="Cancelar"
+          perigo={true}
+          onConfirmar={handleConfirmarExclusaoReceita}
+          onCancelar={() => setExclusaoReceitaPendente(null)}
         />
       </div>
     </div>

@@ -92,6 +92,72 @@ export function limparIntervaloChecagem(storage?: StorageSimples): void {
   } catch {}
 }
 
+export const STORAGE_KEY_VERSAO_CONFIRMADA = 'em_dia_versao_recem_atualizada';
+
+/**
+ * Registra a versão que acabou de ser aplicada para exibir uma confirmação discreta
+ * quando o aplicativo abrir já na versão nova.
+ */
+export function registrarAtualizacaoAplicada(
+  novaVersao: string,
+  storage?: StorageSimples
+): void {
+  const store = storage || (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!store || !novaVersao) return;
+  try {
+    store.setItem(STORAGE_KEY_VERSAO_CONFIRMADA, String(novaVersao).replace(/^v/i, ''));
+  } catch {}
+}
+
+/**
+ * Verifica se o aplicativo acabou de abrir em uma versão nova (por atualização aplicada
+ * ou versão instalada superior à anterior) e consome a flag para exibir uma única vez.
+ */
+export function consumirConfirmacaoAtualizacao(
+  versaoAtual: string,
+  storage?: StorageSimples
+): string | null {
+  const store = storage || (typeof localStorage !== 'undefined' ? localStorage : undefined);
+  if (!store || !versaoAtual) return null;
+
+  const versaoLimpa = String(versaoAtual).replace(/^v/i, '');
+  try {
+    const marcada = store.getItem(STORAGE_KEY_VERSAO_CONFIRMADA);
+    const anterior = store.getItem('versao_instalada_anterior');
+
+    const bateuMarcada = Boolean(marcada && compararVersoes(versaoLimpa, marcada) >= 0 && compararVersoes(marcada, versaoLimpa) === 0);
+    const subiuVersao = Boolean(anterior && compararVersoes(versaoLimpa, anterior) > 0);
+
+    if (bateuMarcada || subiuVersao) {
+      store.setItem('versao_instalada_anterior', versaoLimpa);
+      store.setItem(STORAGE_KEY_VERSAO_CONFIRMADA, '');
+      return versaoLimpa;
+    }
+
+    if (!anterior) {
+      store.setItem('versao_instalada_anterior', versaoLimpa);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Gera um resumo curto (1 a 2 linhas) das notas da versão para o aviso dentro do app.
+ */
+export function resumirNotasVersao(notes?: string, maxLen = 120): string {
+  if (!notes) return '';
+  const limpo = notes
+    .replace(/\r/g, '\n')
+    .split('\n')
+    .map((l) => l.replace(/^[-*•#\s]+/, '').trim())
+    .filter(Boolean)
+    .join(' • ');
+  if (limpo.length <= maxLen) return limpo;
+  return limpo.slice(0, maxLen - 1).trimEnd() + '…';
+}
+
 export interface ChecarAtualizacaoParams {
   versaoAtual?: string;
   nativeBuildAtual?: number;

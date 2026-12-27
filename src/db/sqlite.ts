@@ -18,7 +18,7 @@ export const DB_NAME = 'contas_a_pagar_db';
 export const IDB_STORE = 'sqlite_store';
 export const IDB_KEY = 'sqlite_binary';
 export const IDB_BACKUP_KEY = 'em_dia_backup_pre_migracao';
-export const SCHEMA_VERSAO_ATUAL = 8;
+export const SCHEMA_VERSAO_ATUAL = 12;
 
 let dbInstance: Database | null = null;
 let initPromise: Promise<Database> | null = null;
@@ -264,6 +264,17 @@ export function criarSchema(db: Database) {
     );
   `);
 
+  db.run(`
+    CREATE TABLE IF NOT EXISTS receitas (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      descricao TEXT NOT NULL,
+      valor INTEGER NOT NULL, -- em centavos
+      data TEXT NOT NULL, -- YYYY-MM-DD
+      observacoes TEXT,
+      data_criacao TEXT NOT NULL
+    );
+  `);
+
   // Índices para otimização de consultas críticas
   db.run(`
     CREATE INDEX IF NOT EXISTS idx_parcelas_vencimento ON parcelas(data_vencimento);
@@ -273,6 +284,7 @@ export function criarSchema(db: Database) {
     CREATE INDEX IF NOT EXISTS idx_contas_tipo ON contas(tipo);
     CREATE INDEX IF NOT EXISTS idx_contas_categoria ON contas(categoria_id);
     CREATE INDEX IF NOT EXISTS idx_cofrinho_depositos_cid ON cofrinho_depositos(cofrinho_id);
+    CREATE INDEX IF NOT EXISTS idx_receitas_data ON receitas(data);
   `);
 }
 
@@ -581,6 +593,27 @@ export function executarMigracoes(db: Database) {
     }
     versao = 11;
     definirVersaoSchema(db, 11);
+  }
+
+  // Migração 12: Adiciona tabela de receitas sem alterar ou apagar nenhum dado existente
+  if (versao < 12) {
+    try {
+      db.run(`
+        CREATE TABLE IF NOT EXISTS receitas (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          descricao TEXT NOT NULL,
+          valor INTEGER NOT NULL, -- em centavos
+          data TEXT NOT NULL, -- YYYY-MM-DD
+          observacoes TEXT,
+          data_criacao TEXT NOT NULL
+        );
+      `);
+      db.run('CREATE INDEX IF NOT EXISTS idx_receitas_data ON receitas(data);');
+    } catch (err) {
+      console.warn('Aviso durante migração 12 (receitas):', err);
+    }
+    versao = 12;
+    definirVersaoSchema(db, 12);
   }
 
   // Reativa PRAGMA foreign_keys = ON
@@ -1060,6 +1093,7 @@ export async function limparBancoDeDados(): Promise<void> {
   db.run('DELETE FROM contas;');
   db.run('DELETE FROM cofrinho_depositos;');
   db.run('DELETE FROM cofrinhos;');
+  db.run('DELETE FROM receitas;');
   db.run('DELETE FROM categorias;');
   db.run('DELETE FROM notificacoes_enviadas;');
   db.run('DELETE FROM sqlite_sequence;');
@@ -1081,6 +1115,7 @@ export async function popularDadosIniciais(db?: Database): Promise<void> {
   targetDb.run('DELETE FROM contas;');
   targetDb.run('DELETE FROM cofrinho_depositos;');
   targetDb.run('DELETE FROM cofrinhos;');
+  targetDb.run('DELETE FROM receitas;');
   targetDb.run('DELETE FROM categorias;');
   targetDb.run('DELETE FROM sqlite_sequence;');
 

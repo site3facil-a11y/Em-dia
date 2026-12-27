@@ -9,8 +9,9 @@ import {
   Pencil,
   Trash2,
   Bell,
+  ArrowDownLeft,
 } from 'lucide-react';
-import { Parcela, DashboardMetrics } from '../types';
+import { Parcela, DashboardMetrics, Receita } from '../types';
 import { formatarMoeda, formatarData, formatarMesAno } from '../utils/formatters';
 import { BarraProgressoVencimento } from './BarraProgressoVencimento';
 import {
@@ -23,12 +24,16 @@ import {
 
 interface ListaMinhasDespesasProps {
   parcelas: Parcela[];
+  receitas: Receita[];
   metrics: DashboardMetrics | null;
   mesSelecionado: string;
   setMesSelecionado: (mes: string) => void;
   onPagarParcela: (parcela: Parcela) => void;
   onDesfazerPagamento: (parcelaId: number) => void;
   onNovaConta: () => void;
+  onNovaReceita: () => void;
+  onEditarReceita: (receita: Receita) => void;
+  onExcluirReceita: (receita: Receita) => void;
   onVerDetalhes: (contaId: number) => void;
   onEditarParcela: (parcela: Parcela) => void;
   onExcluirParcela: (parcela: Parcela) => void;
@@ -387,18 +392,22 @@ const ItemDespesaSwipeable: React.FC<ItemDespesaSwipeableProps> = ({
 
 export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
   parcelas,
+  receitas,
   metrics,
   mesSelecionado,
   setMesSelecionado,
   onPagarParcela,
   onDesfazerPagamento,
   onNovaConta,
+  onNovaReceita,
+  onEditarReceita,
+  onExcluirReceita,
   onVerDetalhes,
   onEditarParcela,
   onExcluirParcela,
   carregando,
 }) => {
-  const [filtroStatus, setFiltroStatus] = useState<'todas' | 'pendente' | 'pago' | 'atrasado'>('todas');
+  const [filtroStatus, setFiltroStatus] = useState<'todas' | 'pendente' | 'pago' | 'atrasado' | 'receitas'>('todas');
   const [cardAbertoId, setCardAbertoId] = useState<number | null>(null);
   const [reducedMotion, setReducedMotion] = useState(false);
   const [contasComLembrete, setContasComLembrete] = useState<Set<number>>(() => new Set(obterContasComLembrete()));
@@ -538,8 +547,9 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
   }, [parcelas]);
 
   const totalMes = metrics ? metrics.totalPagoMes + metrics.totalAPagarMes : 0;
-  const pagoMes = metrics?.totalPagoMes || 0;
-  const aPagarMes = metrics?.totalAPagarMes || 0;
+  const totalEntrou = metrics?.totalReceitasMes || 0;
+  const totalSaldo = totalEntrou - totalMes;
+  const sobrouNoMes = totalSaldo >= 0;
   const atrasadasQtd = metrics?.qtdAtrasadas || 0;
   const vencendoHojeQtd = metrics?.qtdVencendoHoje || 0;
 
@@ -600,6 +610,47 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
         </button>
       </div>
 
+      {/* RESUMO DISCRETO DO MÊS: ENTROU • SAIU • SOBROU/FALTOU */}
+      <div className="bg-white dark:bg-slate-900 px-3 py-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs flex items-center justify-between gap-2 text-[11px]">
+        <button
+          type="button"
+          onClick={() => (receitas.length > 0 ? setFiltroStatus('receitas') : onNovaReceita())}
+          className="flex-1 text-left min-w-0 cursor-pointer hover:opacity-80 transition-opacity"
+          title="Ver ou cadastrar receitas do mês"
+        >
+          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">Entrou</span>
+          <strong className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400 text-xs truncate block">
+            {formatarMoeda(totalEntrou)}
+          </strong>
+        </button>
+
+        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+
+        <div className="flex-1 text-center min-w-0">
+          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">Saiu</span>
+          <strong className="font-mono font-extrabold text-rose-600 dark:text-rose-400 text-xs truncate block">
+            {formatarMoeda(totalMes)}
+          </strong>
+        </div>
+
+        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+
+        <div className="flex-1 text-right min-w-0">
+          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+            {sobrouNoMes ? 'Sobrou' : 'Faltou'}
+          </span>
+          <strong
+            className={`font-mono font-extrabold text-xs truncate block ${
+              sobrouNoMes
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatarMoeda(Math.abs(totalSaldo))}
+          </strong>
+        </div>
+      </div>
+
       {/* FILTROS POR STATUS */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs scrollbar-none">
         <button
@@ -642,13 +693,90 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
         >
           Atrasadas ({parcelas.filter((p) => p.status === 'atrasado').length})
         </button>
+        <button
+          onClick={() => setFiltroStatus('receitas')}
+          className={`px-3 py-1.5 rounded-full font-bold transition-all flex-shrink-0 cursor-pointer ${
+            filtroStatus === 'receitas'
+              ? 'bg-emerald-700 text-white shadow-xs'
+              : 'bg-white dark:bg-slate-900 text-emerald-700 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-900 hover:bg-emerald-50 dark:hover:bg-emerald-950/40'
+          }`}
+        >
+          Receitas ({receitas.length})
+        </button>
       </div>
 
-      {/* LISTA DE CONTAS COM SWIPE HORIZONTAL (ARRASTE PARA A ESQUERDA) */}
+      {/* LISTA DE CONTAS OU RECEITAS */}
       {carregando ? (
         <div className="py-12 text-center text-slate-400 text-xs">
           Carregando contas...
         </div>
+      ) : filtroStatus === 'receitas' ? (
+        receitas.length === 0 ? (
+          <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 text-center border border-emerald-200/80 dark:border-emerald-900/60 space-y-3">
+            <ArrowDownLeft className="w-8 h-8 text-emerald-500 mx-auto opacity-70" />
+            <div>
+              <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                Nenhuma receita cadastrada neste mês
+              </p>
+              <p className="text-xs text-slate-400 mt-1">
+                Adicione seu salário ou outras entradas para ver quanto sobra no mês.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onNovaReceita}
+              className="inline-flex items-center gap-1.5 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer min-h-[44px]"
+            >
+              <Plus className="w-4 h-4 stroke-[2.5]" />
+              <span>Adicionar Receita</span>
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {receitas.map((rec) => (
+              <div
+                key={rec.id}
+                className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs flex items-center justify-between gap-2.5"
+              >
+                <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                  <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
+                    <ArrowDownLeft className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                      {rec.descricao}
+                    </h4>
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                      Recebido em {formatarData(rec.data)}
+                      {rec.observacoes ? ` • ${rec.observacoes}` : ''}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 flex-shrink-0">
+                  <span className="font-mono font-extrabold text-sm text-emerald-600 dark:text-emerald-400 mr-1">
+                    + {formatarMoeda(rec.valor)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onEditarReceita(rec)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    aria-label="Editar receita"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onExcluirReceita(rec)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                    aria-label="Excluir receita"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )
       ) : parcelasFiltradas.length === 0 ? (
         <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 text-center border border-slate-200 dark:border-slate-800 space-y-3">
           <Sparkles className="w-8 h-8 text-blue-500 mx-auto opacity-60" />
@@ -712,14 +840,21 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
         </div>
       )}
 
-      {/* Botão tracejado mantido no final da lista */}
-      <div className="pt-2">
+      {/* Botões tracejados no final da lista */}
+      <div className="pt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
         <button
           onClick={onNovaConta}
-          className="w-full py-3 rounded-2xl border-2 border-dashed border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold text-xs flex items-center justify-center gap-2 transition-colors cursor-pointer"
+          className="w-full py-3 px-3 rounded-2xl border-2 border-dashed border-blue-300 dark:border-blue-800 text-blue-700 dark:text-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
         >
           <Plus className="w-4 h-4 stroke-[2.5]" />
-          <span>+ Adicionar Outra Despesa ou Pagamento</span>
+          <span>Nova Conta</span>
+        </button>
+        <button
+          onClick={onNovaReceita}
+          className="w-full py-3 px-3 rounded-2xl border-2 border-dashed border-emerald-300 dark:border-emerald-800 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+        >
+          <ArrowDownLeft className="w-4 h-4 stroke-[2.5]" />
+          <span>Nova Receita</span>
         </button>
       </div>
     </div>

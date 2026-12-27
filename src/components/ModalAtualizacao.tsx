@@ -1,19 +1,21 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import {
   Sparkles,
   Download,
-  X,
   AlertCircle,
-  ArrowRight,
   RefreshCw,
   ExternalLink,
   Copy,
   Check,
   FileArchive,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
 } from 'lucide-react';
 import { Capacitor } from '@capacitor/core';
 import { CapacitorUpdater } from '@capgo/capacitor-updater';
 import { salvarCopiaSegurancaSilenciosa } from '../utils/copiaAutomatica';
+import { registrarAtualizacaoAplicada } from '../utils/autoUpdater';
 import { ModalBase } from './ModalBase';
 
 export interface ReleaseInfo {
@@ -48,6 +50,8 @@ interface DiagnosticoErro {
 interface ModalAtualizacaoProps {
   aberto: boolean;
   onFechar: () => void;
+  onAdiar?: () => void;
+  iniciarAutomaticamente?: boolean;
   release: ReleaseInfo | null;
   versaoAtual: string;
 }
@@ -65,6 +69,8 @@ function formatarTamanhoBytes(bytes?: number): string {
 export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
   aberto,
   onFechar,
+  onAdiar,
+  iniciarAutomaticamente = false,
   release,
   versaoAtual,
 }) => {
@@ -72,87 +78,123 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
   const releaseNativeBuild = typeof release?.nativeBuild === 'number' ? release.nativeBuild : undefined;
   const exigeNovoApk = Boolean(releaseNativeBuild && releaseNativeBuild > appNativeBuild);
 
-  // Verifica se a atualização anterior falhou (Item 7)
-  const [falhaAnterior] = useState<boolean>(() => {
-    try {
-      const falhasStr = localStorage.getItem('init_falhas') || '0';
-      const falhas = parseInt(falhasStr, 10) || 0;
-      return falhas > 0 || localStorage.getItem('ultima_atualizacao_falhou') === 'true';
-    } catch {
-      return false;
-    }
-  });
-
-  const [etapa, setEtapa] = useState<'pronto_download' | 'baixando' | 'baixado' | 'aplicando' | 'concluido'>('pronto_download');
+  const [etapa, setEtapa] = useState<'pronto_download' | 'baixando' | 'aplicando' | 'concluido'>('pronto_download');
   const [bundleBaixado, setBundleBaixado] = useState<any | null>(null);
   const [progresso, setProgresso] = useState<number>(0);
   const [statusTexto, setStatusTexto] = useState<string>('');
   const [erro, setErro] = useState<string | null>(null);
   const [diagnostico, setDiagnostico] = useState<DiagnosticoErro | null>(null);
+  const [mostrarDetalhesTecnicos, setMostrarDetalhesTecnicos] = useState(false);
   const [copiado, setCopiado] = useState(false);
   const [avisoNaoNativo, setAvisoNaoNativo] = useState(false);
-  const atualizando = etapa === 'baixando' || etapa === 'aplicando' || etapa === 'concluido';
+  const [avisoFechamento, setAvisoFechamento] = useState(false);
+  const autoStartDisparadoRef = useRef(false);
 
-  if (!aberto || !release) return null;
+  const novaVersao = release?.version || release?.tag_name || '';
+  const versaoExibida = novaVersao ? (novaVersao.startsWith('v') ? novaVersao : `v${novaVersao}`) : '';
+  const versaoAtualExibida = versaoAtual.startsWith('v') ? versaoAtual : `v${versaoAtual}`;
 
-  // Informações da versão e URL direta (prioriza o JSON de version.json do GitHub Pages)
-  const novaVersao = release.version || release.tag_name || '';
   const downloadUrl =
-    release.url ||
-    release.assets?.find((a) => a.name?.toLowerCase() === 'dist.zip')?.browser_download_url ||
+    release?.url ||
+    release?.assets?.find((a) => a.name?.toLowerCase() === 'dist.zip')?.browser_download_url ||
     '';
 
   const tamanhoBytes =
-    release.size ??
-    release.assets?.find((a) => a.name?.toLowerCase() === 'dist.zip')?.size;
+    release?.size ??
+    release?.assets?.find((a) => a.name?.toLowerCase() === 'dist.zip')?.size;
   const tamanhoFormatado = tamanhoBytes ? formatarTamanhoBytes(tamanhoBytes) : null;
 
   const nomeArquivo =
-    release.nomeArquivo ||
+    release?.nomeArquivo ||
     (downloadUrl ? downloadUrl.split('/').pop()?.split('?')[0] : 'dist.zip');
 
-  const notasVersao = release.notes || release.body || '';
+  const notasVersao = release?.notes || release?.body || '';
 
-  const handleCopiarDiagnostico = async () => {
-    if (!diagnostico) return;
-    const linhas = [
-      `URL: ${diagnostico.urlUsada}`,
-      `Erro: ${diagnostico.mensagem}`,
-      `Erro do Plugin (JSON): ${diagnostico.erroCompletoJson}`,
-      diagnostico.eventoDownloadFailed ? `Evento downloadFailed: ${diagnostico.eventoDownloadFailed}` : '',
-      `Versão do App: v${diagnostico.versaoApp}`,
-      `Versão do Plugin @capgo/capacitor-updater: v${diagnostico.versaoPlugin}`,
-      `Teste de acesso (informativo): ${diagnostico.statusHead || 'N/A'}`,
-    ].filter(Boolean);
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(linhas.join('\n'));
-        setCopiado(true);
-        setTimeout(() => setCopiado(false), 2000);
-      }
-    } catch (err) {
-      console.warn('Falha ao copiar diagnóstico:', err);
+  const emAndamento = etapa === 'baixando' || etapa === 'aplicando';
+  const atualizando = emAndamento || etapa === 'concluido';
+
+  // Impede fechar a aba/janela no meio do download ou instalação sem aviso
+  useEffect(() => {
+    if (!emAndamento) {
+      setAvisoFechamento(false);
+      return;
     }
-  };
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => {
+      window.removeEventListener('beforeunload', handleBeforeUnload);
+    };
+  }, [emAndamento]);
 
-  const handleAbrirNoNavegador = () => {
-    if (!downloadUrl) return;
-    try {
-      window.open(downloadUrl, '_blank', 'noopener,noreferrer');
-    } catch {
-      window.location.href = downloadUrl;
+  // Reinicia trava de início automático ao fechar o modal
+  useEffect(() => {
+    if (!aberto) {
+      autoStartDisparadoRef.current = false;
+      setAvisoFechamento(false);
+      setMostrarDetalhesTecnicos(false);
     }
-  };
+  }, [aberto]);
 
-  const handleAtualizarAgora = async () => {
+  const aplicarBundle = useCallback(
+    async (bundle: any) => {
+      setEtapa('aplicando');
+      setProgresso(98);
+      setStatusTexto('Instalando atualização...');
+      registrarAtualizacaoAplicada(novaVersao);
+      await CapacitorUpdater.set(bundle);
+      setEtapa('concluido');
+      setProgresso(100);
+      setStatusTexto('Atualização concluída! Reiniciando...');
+      // No ambiente nativo, CapacitorUpdater.set já recarrega a WebView automaticamente.
+      // Mantemos o reload como fallback para navegadores/web.
+      setTimeout(() => {
+        if (!Capacitor.isNativePlatform()) {
+          window.location.reload();
+        }
+      }, 700);
+    },
+    [novaVersao]
+  );
+
+  const handleAtualizarAgora = useCallback(async () => {
     setErro(null);
     setDiagnostico(null);
     setAvisoNaoNativo(false);
+    setAvisoFechamento(false);
+    setMostrarDetalhesTecnicos(false);
 
-    // Se o release exige APK mais recente devido a incompatibilidade de build nativo (Item 6)
     if (exigeNovoApk) {
-      setErro(`Esta atualização exige instalar o APK mais recente (Build ${releaseNativeBuild}).`);
       return;
+    }
+
+    // Se já baixou anteriormente nesta sessão e apenas falhou ao aplicar, tenta aplicar direto
+    if (bundleBaixado) {
+      try {
+        await aplicarBundle(bundleBaixado);
+        return;
+      } catch (err: any) {
+        console.error('Erro ao instalar atualização:', err);
+        setEtapa('pronto_download');
+        setErro('Não foi possível concluir a instalação. Seus dados continuam salvos com segurança.');
+        setDiagnostico({
+          urlUsada: downloadUrl,
+          mensagem: err?.message || String(err),
+          erroCompletoJson: (() => {
+            try {
+              return JSON.stringify(err, Object.getOwnPropertyNames(err), 2);
+            } catch {
+              return String(err);
+            }
+          })(),
+          versaoApp: versaoAtual,
+          versaoPlugin: VERSAO_PLUGIN_UPDATER,
+          statusHead: 'Falha ao aplicar pacote já baixado',
+        });
+        return;
+      }
     }
 
     // Se Capacitor.isNativePlatform() for falso, aviso específico
@@ -163,7 +205,7 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
 
     // Se não houver URL de download válida
     if (!downloadUrl) {
-      const msg = 'A versão publicada não tem arquivo para download';
+      const msg = 'A versão publicada não tem arquivo para download.';
       setErro(msg);
       setDiagnostico({
         urlUsada: 'Nenhuma URL de download encontrada',
@@ -202,21 +244,19 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
 
     try {
       setEtapa('baixando');
-      setStatusTexto('Criando cópia de segurança do banco...');
-      setProgresso(10);
+      setStatusTexto('Protegendo seus dados...');
+      setProgresso(8);
 
       // 1. Backup da atualização silencioso: grava em Directory.Data sem folha de compartilhamento
       try {
         await salvarCopiaSegurancaSilenciosa();
-        setStatusTexto('Cópia de segurança criada.');
       } catch (backupErr) {
         console.warn('Aviso na cópia de segurança silenciosa pré-atualização:', backupErr);
-        setStatusTexto('Cópia de segurança criada.');
       }
-      setProgresso(20);
+      setProgresso(18);
 
       // 2. Teste HEAD com fetch: apenas informativo, sem bloquear
-      setStatusTexto('Testando conexão com o servidor de download...');
+      setStatusTexto('Conectando ao servidor...');
       try {
         const headRes = await fetch(urlsCandidatas[0], { method: 'HEAD' });
         statusHead = `HTTP ${headRes.status} ${headRes.statusText || 'OK'}`.trim();
@@ -225,7 +265,7 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
         console.info('Teste HEAD informativo:', headErr);
       }
 
-      // 4. Download com até 2 tentativas automáticas com 2 segundos de intervalo
+      // 3. Download com até 2 tentativas automáticas com 2 segundos de intervalo
       let sucesso = false;
       let ultimoErro: any = null;
       let finalBundle: any = null;
@@ -241,11 +281,11 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
 
         try {
           if (tentativa === 0) {
-            setStatusTexto('Baixando nova versão...');
+            setStatusTexto('Baixando atualização...');
           } else {
             setStatusTexto(`Tentativa ${tentativa + 1} de ${MAX_TENTATIVAS_AUTOMATICAS + 1}: baixando...`);
           }
-          setProgresso(35);
+          setProgresso(30);
 
           let downloadCompleteFired = false;
           let bundleDoCompleteEvent: any = null;
@@ -258,7 +298,7 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
           try {
             downloadListenerHandle = await CapacitorUpdater.addListener('download', (state: any) => {
               if (typeof state?.percent === 'number') {
-                setProgresso(Math.max(35, Math.min(95, Math.round(state.percent))));
+                setProgresso(Math.max(30, Math.min(94, Math.round(state.percent))));
               }
             });
           } catch (listenerErr) {
@@ -291,7 +331,6 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
           let checksumResolvido = release?.checksum?.trim();
           if (!checksumResolvido) {
             try {
-              // 1. Tentar buscar arquivo .sha256 no GitHub Pages
               const resSha = await fetch(`${urlParaTentativa}.sha256`);
               if (resSha.ok) {
                 const txt = await resSha.text();
@@ -302,7 +341,6 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
           }
           if (!checksumResolvido && urlParaTentativa.includes('github.io')) {
             try {
-              // 2. Tentar calcular via fetch e crypto.subtle (GitHub Pages suporta CORS)
               const resZip = await fetch(urlParaTentativa);
               if (resZip.ok) {
                 const buf = await resZip.arrayBuffer();
@@ -313,16 +351,14 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
             } catch {}
           }
 
-          // 3. Executa download usando a URL, a versão e o checksum SHA-256
           const bundleDoDownload = await CapacitorUpdater.download({
             url: urlParaTentativa,
             version: novaVersao,
             ...(checksumResolvido ? { checksum: checksumResolvido } : {}),
           });
 
-          // Só chame set() depois do evento downloadComplete
           if (!downloadCompleteFired) {
-            setStatusTexto('Aguardando conclusão do processamento...');
+            setStatusTexto('Preparando instalação...');
             const bundleEvento = await Promise.race([
               promessaComplete,
               new Promise<any>((resolve) => setTimeout(() => resolve(null), 3000)),
@@ -332,14 +368,13 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
             }
           }
 
-          // Remove listeners
           if (downloadListenerHandle?.remove) await downloadListenerHandle.remove().catch(() => {});
           if (completeListenerHandle?.remove) await completeListenerHandle.remove().catch(() => {});
           if (failedListenerHandle?.remove) await failedListenerHandle.remove().catch(() => {});
 
           finalBundle = bundleDoCompleteEvent || bundleDoDownload;
           sucesso = true;
-          break; // Sucesso no download e evento downloadComplete!
+          break;
         } catch (downloadErr: any) {
           ultimoErro = downloadErr;
           console.error(`Erro no download (tentativa ${tentativa + 1}):`, downloadErr);
@@ -348,10 +383,9 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
           if (completeListenerHandle?.remove) await completeListenerHandle.remove().catch(() => {});
           if (failedListenerHandle?.remove) await failedListenerHandle.remove().catch(() => {});
 
-          // Se ainda houver tentativas automáticas, espera 2 segundos
           if (tentativa < MAX_TENTATIVAS_AUTOMATICAS) {
             const proxima = tentativa + 2;
-            setStatusTexto(`Download falhou. Tentando novamente em 2 segundos (${proxima}/${MAX_TENTATIVAS_AUTOMATICAS + 1})...`);
+            setStatusTexto(`Oscilação na rede. Tentando novamente (${proxima}/${MAX_TENTATIVAS_AUTOMATICAS + 1})...`);
             await new Promise((resolve) => setTimeout(resolve, 2000));
           }
         }
@@ -361,21 +395,17 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
         throw ultimoErro;
       }
 
-      // Item 7: Aplicação em duas etapas:
-      // Depois do download, mostre "Atualização baixada. Toque em Aplicar", e só então chame set().
+      // Guarda o bundle baixado e já instala em seguida em um único toque ("Atualizar agora")
       setBundleBaixado(finalBundle);
-      setEtapa('baixado');
-      setProgresso(100);
-      setStatusTexto('Atualização baixada. Toque em Aplicar');
+      await aplicarBundle(finalBundle);
     } catch (err: any) {
-      console.error('Erro durante download da atualização:', err);
+      console.error('Erro durante atualização:', err);
       setEtapa('pronto_download');
       setProgresso(0);
 
-      const msgPrincipal = err?.message || 'Falha ao baixar a atualização. Verifique sua conexão e tente novamente.';
-      setErro(msgPrincipal);
+      const msgTecnica = err?.message || 'Erro desconhecido ao baixar o pacote.';
+      setErro('Não foi possível baixar a atualização. Seus dados continuam salvos com segurança.');
 
-      // Captura do erro completo com JSON.stringify(err, Object.getOwnPropertyNames(err))
       let erroCompletoJson = '';
       try {
         erroCompletoJson = JSON.stringify(err, Object.getOwnPropertyNames(err), 2);
@@ -396,10 +426,9 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
         }
       }
 
-      // Informações completas de diagnóstico
       setDiagnostico({
         urlUsada: urlUsadaEfetiva || downloadUrl,
-        mensagem: msgPrincipal,
+        mensagem: msgTecnica,
         erroCompletoJson,
         eventoDownloadFailed: eventoFailedJson || undefined,
         versaoApp: versaoAtual,
@@ -407,97 +436,137 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
         statusHead,
       });
     }
+  }, [aplicarBundle, bundleBaixado, downloadUrl, exigeNovoApk, novaVersao, release?.checksum, versaoAtual]);
+
+  // Se aberto a partir do botão "Atualizar agora" do aviso inicial, começa automaticamente
+  useEffect(() => {
+    if (
+      aberto &&
+      iniciarAutomaticamente &&
+      release &&
+      !exigeNovoApk &&
+      downloadUrl &&
+      etapa === 'pronto_download' &&
+      !erro &&
+      !avisoNaoNativo &&
+      !autoStartDisparadoRef.current
+    ) {
+      autoStartDisparadoRef.current = true;
+      handleAtualizarAgora();
+    }
+  }, [
+    aberto,
+    iniciarAutomaticamente,
+    release,
+    exigeNovoApk,
+    downloadUrl,
+    etapa,
+    erro,
+    avisoNaoNativo,
+    handleAtualizarAgora,
+  ]);
+
+  if (!aberto || !release) return null;
+
+  const handleTentarFechar = () => {
+    if (emAndamento) {
+      setAvisoFechamento(true);
+      return;
+    }
+    onFechar();
   };
 
-  // Item 7: Aplicação da atualização após toque explícito em "Aplicar"
-  const handleAplicar = async () => {
-    if (!bundleBaixado) return;
+  const handleDepois = () => {
+    if (emAndamento) {
+      setAvisoFechamento(true);
+      return;
+    }
+    if (onAdiar) {
+      onAdiar();
+    } else {
+      onFechar();
+    }
+  };
+
+  const handleCopiarDiagnostico = async () => {
+    if (!diagnostico) return;
+    const linhas = [
+      `URL: ${diagnostico.urlUsada}`,
+      `Erro: ${diagnostico.mensagem}`,
+      `Erro do Plugin (JSON): ${diagnostico.erroCompletoJson}`,
+      diagnostico.eventoDownloadFailed ? `Evento downloadFailed: ${diagnostico.eventoDownloadFailed}` : '',
+      `Versão do App: ${versaoAtualExibida}`,
+      `Versão do Plugin @capgo/capacitor-updater: v${diagnostico.versaoPlugin}`,
+      `Teste de acesso (informativo): ${diagnostico.statusHead || 'N/A'}`,
+    ].filter(Boolean);
     try {
-      setEtapa('aplicando');
-      setStatusTexto('Aplicando pacote com segurança...');
-      await CapacitorUpdater.set(bundleBaixado);
-      setEtapa('concluido');
-      setStatusTexto('Atualização concluída com sucesso! Reiniciando...');
-      // No ambiente nativo, CapacitorUpdater.set já recarrega a WebView automaticamente.
-      // Mantemos o reload como fallback para navegadores/web.
-      setTimeout(() => {
-        if (!Capacitor.isNativePlatform()) {
-          window.location.reload();
-        }
-      }, 700);
-    } catch (err: any) {
-      console.error('Erro ao aplicar atualização:', err);
-      setEtapa('baixado');
-      setErro('Falha ao aplicar pacote: ' + (err?.message || err));
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(linhas.join('\n'));
+        setCopiado(true);
+        setTimeout(() => setCopiado(false), 2000);
+      }
+    } catch (err) {
+      console.warn('Falha ao copiar diagnóstico:', err);
+    }
+  };
+
+  const handleAbrirNoNavegador = () => {
+    if (!downloadUrl) return;
+    try {
+      window.open(downloadUrl, '_blank', 'noopener,noreferrer');
+    } catch {
+      window.location.href = downloadUrl;
     }
   };
 
   return (
     <ModalBase
       aberto={aberto}
-      onFechar={onFechar}
+      onFechar={handleTentarFechar}
       icone={<Sparkles className="w-5 h-5 text-blue-600 dark:text-blue-400" />}
-      titulo="Nova Atualização Disponível"
-      subtitulo={`v${versaoAtual} ➔ ${novaVersao.startsWith('v') ? novaVersao : `v${novaVersao}`}`}
+      titulo="Atualização disponível"
+      subtitulo={`${versaoAtualExibida} ➔ ${versaoExibida}`}
       tamanhoMaximo="max-w-md"
       rodape={
         exigeNovoApk ? (
-          <div className="flex flex-col sm:flex-row gap-3 w-full">
+          <div className="flex flex-col-reverse min-[361px]:flex-row gap-3 w-full">
             <button
               type="button"
-              onClick={onFechar}
+              onClick={handleDepois}
               className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center cursor-pointer select-none"
             >
-              Fechar
+              Depois
             </button>
             <button
               type="button"
               onClick={handleAbrirNoNavegador}
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer select-none"
+              disabled={!downloadUrl}
+              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold text-xs shadow-md active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer select-none"
             >
               <ExternalLink className="w-4 h-4" />
-              <span>Baixar novo APK</span>
+              <span>Baixar nova versão</span>
             </button>
           </div>
         ) : etapa === 'baixando' ? (
           <div className="w-full text-center py-2 text-xs font-bold text-blue-600 dark:text-blue-400">
-            {statusTexto || 'Baixando pacote...'} ({progresso}%)
+            {statusTexto || 'Baixando atualização...'} ({progresso}%)
           </div>
         ) : etapa === 'aplicando' ? (
           <div className="w-full text-center py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-            Aplicando pacote com segurança...
+            Instalando atualização... aguarde um instante
           </div>
         ) : etapa === 'concluido' ? (
           <div className="w-full text-center py-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-            Reiniciando o aplicativo...
-          </div>
-        ) : etapa === 'baixado' ? (
-          /* Item 7: Atualização baixada. Toque em Aplicar */
-          <div className="flex flex-col-reverse min-[361px]:flex-row items-stretch gap-3 w-full">
-            <button
-              type="button"
-              onClick={onFechar}
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center cursor-pointer select-none"
-            >
-              Continuar sem atualizar
-            </button>
-            <button
-              type="button"
-              onClick={handleAplicar}
-              className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-700 hover:from-emerald-700 hover:to-teal-800 text-white font-bold text-xs shadow-md shadow-emerald-600/25 active:scale-95 transition-all flex items-center justify-center gap-2 cursor-pointer select-none animate-pulse"
-            >
-              <Check className="w-4 h-4" />
-              <span>Aplicar</span>
-            </button>
+            Atualização concluída! Reiniciando...
           </div>
         ) : (
           <div className="flex flex-col-reverse min-[361px]:flex-row items-stretch gap-3 w-full">
             <button
               type="button"
-              onClick={onFechar}
+              onClick={handleDepois}
               className="flex-1 min-h-[48px] px-4 py-2.5 rounded-2xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors flex items-center justify-center cursor-pointer select-none"
             >
-              Continuar sem atualizar
+              Depois
             </button>
             <button
               type="button"
@@ -508,12 +577,12 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
               {erro ? (
                 <>
                   <RefreshCw className="w-4 h-4" />
-                  <span>Tentar novamente</span>
+                  <span>Tentar de novo</span>
                 </>
               ) : (
                 <>
                   <Download className="w-4 h-4" />
-                  <span>Baixar atualização</span>
+                  <span>Atualizar agora</span>
                 </>
               )}
             </button>
@@ -522,38 +591,41 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
       }
     >
       <div className="space-y-3">
-        {/* Aviso de Falha Anterior (Item 7) */}
-        {falhaAnterior && etapa === 'pronto_download' && (
-          <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
+        {/* Aviso ao tentar fechar durante o download ou instalação */}
+        {avisoFechamento && emAndamento && (
+          <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold block">Aviso: A inicialização ou tentativa anterior apresentou erro</span>
-              <span className="text-[11px] text-amber-800 dark:text-amber-300">
-                Certifique-se de que a conexão esteja estável antes de baixar e aplicar esta atualização.
-              </span>
-            </div>
+            <span>
+              <strong>Aguarde a atualização terminar.</strong> Não feche esta janela enquanto o pacote está sendo baixado e instalado — seus dados continuam seguros.
+            </span>
           </div>
         )}
 
-        {/* Aviso de Exigência de Novo APK (Item 6) */}
+        {/* Aviso quando exige novo instalador externo */}
         {exigeNovoApk && (
           <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-700/60 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
             <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
-            <div>
-              <span className="font-bold block">Esta atualização exige instalar o APK mais recente</span>
-              <span className="text-[11px] text-amber-800 dark:text-amber-300">
-                Esta versão requer o build nativo {releaseNativeBuild} (instalado: build {appNativeBuild}). O download direto foi bloqueado para sua segurança. Toque em "Baixar novo APK" abaixo.
+            <div className="space-y-0.5">
+              <span className="font-bold block">
+                Esta atualização precisa ser instalada por fora
+              </span>
+              <span className="text-[11px] text-amber-800 dark:text-amber-300 leading-snug block">
+                A versão {versaoExibida} traz mudanças no aplicativo que exigem baixar o novo instalador. Toque em <strong>Baixar nova versão</strong> abaixo. Seus dados continuam seguros.
               </span>
             </div>
           </div>
         )}
 
-        {downloadUrl ? (
+        {/* Informações compactas do arquivo */}
+        {!exigeNovoApk && downloadUrl && (
           <div className="flex items-center justify-between text-xs p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60">
             <div className="flex items-center gap-2 min-w-0">
               <FileArchive className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0" />
               <span className="font-semibold text-slate-700 dark:text-slate-200 truncate">
-                Arquivo: <code className="font-mono text-slate-900 dark:text-white font-bold">{nomeArquivo}</code>
+                Nova versão{' '}
+                <code className="font-mono text-slate-900 dark:text-white font-bold">
+                  {versaoExibida}
+                </code>
               </span>
             </div>
             {tamanhoFormatado && (
@@ -562,103 +634,126 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
               </span>
             )}
           </div>
-        ) : (
+        )}
+
+        {!downloadUrl && (
           <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2.5">
             <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-            <span className="font-bold">A versão publicada não tem arquivo para download</span>
+            <span className="font-bold">A versão publicada não tem arquivo para download.</span>
           </div>
         )}
-      </div>
 
-        {/* Mensagem de Aviso Não-Nativo */}
+        {/* Aviso ambiente navegador / não-nativo */}
         {avisoNaoNativo && (
-          <div className="mt-3 p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 text-xs flex items-center gap-2.5">
-            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0" />
-            <span className="font-semibold">Atualização direta disponível apenas no app Android</span>
+          <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5">
+            <AlertCircle className="w-4 h-4 text-amber-600 flex-shrink-0 mt-0.5" />
+            <span>
+              A instalação automática funciona no aplicativo instalado no celular. Aqui pelo navegador, você pode baixar o pacote pelo botão abaixo.
+            </span>
           </div>
         )}
 
-        {/* Mensagem de Erro com Diagnóstico Completo */}
+        {/* Mensagem de Erro simples e tranquilizadora */}
         {erro && (
-          <div className="mt-3 p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-900 dark:text-rose-200 text-xs space-y-2.5">
+          <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900/60 text-rose-900 dark:text-rose-200 text-xs space-y-2.5">
             <div className="flex items-start gap-2">
               <AlertCircle className="w-4 h-4 text-rose-600 flex-shrink-0 mt-0.5" />
               <div className="space-y-0.5">
-                <strong className="block font-bold">Falha no download da atualização:</strong>
-                <span className="text-rose-800 dark:text-rose-300 leading-snug">{erro}</span>
+                <strong className="block font-bold">{erro}</strong>
+                <span className="text-[11px] text-rose-800 dark:text-rose-300 leading-snug block">
+                  Verifique sua conexão com a internet e toque em <strong>Tentar de novo</strong>.
+                </span>
               </div>
             </div>
 
-            {/* Diagnóstico em letra pequena e copiável */}
             {diagnostico && (
-              <div className="pt-2 border-t border-rose-200/70 dark:border-rose-900/50">
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-[10px] uppercase font-bold tracking-wider text-rose-700 dark:text-rose-400">
-                    Detalhes do Diagnóstico:
-                  </span>
-                  <button
-                    type="button"
-                    onClick={handleCopiarDiagnostico}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer"
-                  >
-                    {copiado ? (
-                      <>
-                        <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                        <span className="text-emerald-600 dark:text-emerald-400">Copiado!</span>
-                      </>
-                    ) : (
-                      <>
-                        <Copy className="w-3 h-3" />
-                        <span>Copiar</span>
-                      </>
-                    )}
-                  </button>
-                </div>
-                <div className="p-2.5 rounded-xl bg-slate-900 text-slate-200 font-mono text-[10px] leading-relaxed select-all break-all border border-slate-800 space-y-1.5 overflow-x-auto">
-                  <div>
-                    <span className="text-slate-400 font-semibold">URL: </span>
-                    {diagnostico.urlUsada}
-                  </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold">Mensagem: </span>
-                    {diagnostico.mensagem}
-                  </div>
-                  <div>
-                    <span className="text-slate-400 font-semibold">Erro completo do plugin:</span>
-                    <pre className="mt-0.5 p-1.5 bg-slate-950/80 rounded border border-slate-800/80 whitespace-pre-wrap break-all text-[9.5px] text-rose-300">
-                      {diagnostico.erroCompletoJson}
-                    </pre>
-                  </div>
-                  {diagnostico.eventoDownloadFailed && (
-                    <div>
-                      <span className="text-slate-400 font-semibold">Evento downloadFailed:</span>
-                      <pre className="mt-0.5 p-1.5 bg-slate-950/80 rounded border border-slate-800/80 whitespace-pre-wrap break-all text-[9.5px] text-amber-300">
-                        {diagnostico.eventoDownloadFailed}
-                      </pre>
-                    </div>
+              <div className="pt-1 border-t border-rose-200/70 dark:border-rose-900/50">
+                <button
+                  type="button"
+                  onClick={() => setMostrarDetalhesTecnicos((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer"
+                >
+                  {mostrarDetalhesTecnicos ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
                   )}
-                  <div className="flex flex-wrap gap-x-3 pt-0.5">
-                    <span>
-                      <span className="text-slate-400">App: </span>v{diagnostico.versaoApp}
-                    </span>
-                    <span>
-                      <span className="text-slate-400">Plugin @capgo/capacitor-updater: </span>v{diagnostico.versaoPlugin}
-                    </span>
+                  <span>{mostrarDetalhesTecnicos ? 'Ocultar detalhes técnicos' : 'Ver detalhes técnicos'}</span>
+                </button>
+
+                {mostrarDetalhesTecnicos && (
+                  <div className="mt-2 space-y-1.5">
+                    <div className="flex items-center justify-end">
+                      <button
+                        type="button"
+                        onClick={handleCopiarDiagnostico}
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-rose-700 dark:text-rose-300 hover:underline cursor-pointer"
+                      >
+                        {copiado ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                            <span className="text-emerald-600 dark:text-emerald-400">Copiado!</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copiar detalhes</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+                    <div className="p-2.5 rounded-xl bg-slate-900 text-slate-200 font-mono text-[10px] leading-relaxed select-all break-all border border-slate-800 space-y-1.5 overflow-x-auto">
+                      <div>
+                        <span className="text-slate-400 font-semibold">Arquivo: </span>
+                        {nomeArquivo}
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-semibold">URL: </span>
+                        {diagnostico.urlUsada}
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-semibold">Mensagem: </span>
+                        {diagnostico.mensagem}
+                      </div>
+                      <div>
+                        <span className="text-slate-400 font-semibold">Erro completo:</span>
+                        <pre className="mt-0.5 p-1.5 bg-slate-950/80 rounded border border-slate-800/80 whitespace-pre-wrap break-all text-[9.5px] text-rose-300">
+                          {diagnostico.erroCompletoJson}
+                        </pre>
+                      </div>
+                      {diagnostico.eventoDownloadFailed && (
+                        <div>
+                          <span className="text-slate-400 font-semibold">Evento downloadFailed:</span>
+                          <pre className="mt-0.5 p-1.5 bg-slate-950/80 rounded border border-slate-800/80 whitespace-pre-wrap break-all text-[9.5px] text-amber-300">
+                            {diagnostico.eventoDownloadFailed}
+                          </pre>
+                        </div>
+                      )}
+                      <div className="flex flex-wrap gap-x-3 pt-0.5">
+                        <span>
+                          <span className="text-slate-400">App: </span>
+                          {versaoAtualExibida}
+                        </span>
+                        <span>
+                          <span className="text-slate-400">Plugin: </span>v{diagnostico.versaoPlugin}
+                        </span>
+                      </div>
+                      <div className="pt-0.5 border-t border-slate-800">
+                        <span className="text-slate-400 font-semibold">Acesso (informativo): </span>
+                        <span className="text-slate-300">{diagnostico.statusHead || 'N/A'}</span>
+                      </div>
+                    </div>
                   </div>
-                  <div className="pt-0.5 border-t border-slate-800">
-                    <span className="text-slate-400 font-semibold">Teste de acesso (informativo): </span>
-                    <span className="text-slate-300">{diagnostico.statusHead || 'N/A'}</span>
-                  </div>
-                </div>
+                )}
               </div>
             )}
           </div>
         )}
 
-        {/* Notas da Versão */}
-        <div className="mt-4 space-y-1.5">
+        {/* O que mudou nesta versão */}
+        <div className="space-y-1.5">
           <h4 className="text-xs font-bold text-slate-700 dark:text-slate-300">
-            Notas desta versão ({release.name || novaVersao}):
+            O que mudou nesta versão:
           </h4>
           <div className="bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 rounded-2xl p-3.5 max-h-36 overflow-y-auto text-xs text-slate-700 dark:text-slate-300 leading-relaxed whitespace-pre-wrap">
             {notasVersao.trim() ? (
@@ -673,26 +768,31 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
 
         {/* Barra de Progresso quando estiver atualizando */}
         {atualizando && (
-          <div className="mt-5 space-y-2">
+          <div className="pt-1 space-y-2">
             <div className="flex items-center justify-between text-xs font-bold text-slate-700 dark:text-slate-300">
               <span className="truncate pr-2">{statusTexto}</span>
               <span className="font-mono text-blue-600 dark:text-blue-400">{progresso}%</span>
             </div>
             <div className="w-full bg-slate-100 dark:bg-slate-800 h-2.5 rounded-full overflow-hidden border border-slate-200 dark:border-slate-700">
               <div
-                className="bg-gradient-to-r from-blue-600 to-indigo-600 h-full rounded-full transition-all duration-300"
+                className={`h-full rounded-full transition-all duration-300 ${
+                  etapa === 'aplicando' || etapa === 'concluido'
+                    ? 'bg-gradient-to-r from-emerald-500 to-teal-600'
+                    : 'bg-gradient-to-r from-blue-600 to-indigo-600'
+                }`}
                 style={{ width: `${progresso}%` }}
               />
             </div>
-            <p className="text-[11px] text-slate-400 text-center">
-              Não feche o aplicativo enquanto a atualização estiver sendo aplicada.
+            <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center justify-center gap-1.5 text-center">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
+              <span>Não feche o aplicativo enquanto atualiza. Seus dados estão seguros.</span>
             </p>
           </div>
         )}
 
-        {/* Botão Abrir no navegador quando houver erro ou ambiente web */}
-        {downloadUrl && (erro || avisoNaoNativo) && (
-          <div className="pt-2">
+        {/* Botão alternativo para abrir no navegador quando houver erro ou ambiente web */}
+        {!exigeNovoApk && downloadUrl && (erro || avisoNaoNativo) && (
+          <div className="pt-1">
             <button
               type="button"
               onClick={handleAbrirNoNavegador}
@@ -700,10 +800,11 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
               title="Abre a URL direta de download do pacote de atualização"
             >
               <ExternalLink className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>Abrir no navegador para baixar diretamente</span>
+              <span>Baixar pelo navegador</span>
             </button>
           </div>
         )}
+      </div>
     </ModalBase>
   );
 };

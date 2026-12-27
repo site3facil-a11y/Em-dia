@@ -35,8 +35,12 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
     totalGastosMes,
     totalEconomiasMes,
     reservaAcumuladaTotal,
+    totalReceitasMes,
+    saldoMes,
     evolucaoMensal,
   } = metrics;
+
+  const sobrou = saldoMes >= 0;
 
   // Cálculos da previsão futura (próximos 2 meses) e histórico (2 meses anteriores)
   const mesesFuturos = evolucaoMensal.filter((m) => m.tipoMes === 'futuro');
@@ -71,6 +75,54 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
         >
           <ChevronRight className="w-5 h-5" />
         </button>
+      </div>
+
+      {/* RESUMO DO MÊS: ENTROU, SAIU, SOBROU */}
+      <div className="grid grid-cols-3 gap-2">
+        <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs text-center">
+          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase block">
+            Entrou
+          </span>
+          <strong className="text-xs sm:text-sm font-mono font-extrabold text-emerald-600 dark:text-emerald-400 block mt-0.5 truncate">
+            {formatarMoeda(totalReceitasMes)}
+          </strong>
+        </div>
+
+        <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-rose-200/80 dark:border-rose-900/60 shadow-2xs text-center">
+          <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400 uppercase block">
+            Saiu
+          </span>
+          <strong className="text-xs sm:text-sm font-mono font-extrabold text-rose-600 dark:text-rose-400 block mt-0.5 truncate">
+            {formatarMoeda(totalGastosMes)}
+          </strong>
+        </div>
+
+        <div
+          className={`bg-white dark:bg-slate-900 p-3 rounded-2xl border shadow-2xs text-center ${
+            sobrou
+              ? 'border-emerald-300 dark:border-emerald-800'
+              : 'border-rose-300 dark:border-rose-800'
+          }`}
+        >
+          <span
+            className={`text-[10px] font-bold uppercase block ${
+              sobrou
+                ? 'text-emerald-700 dark:text-emerald-400'
+                : 'text-rose-700 dark:text-rose-400'
+            }`}
+          >
+            {sobrou ? 'Sobrou' : 'Faltou'}
+          </span>
+          <strong
+            className={`text-xs sm:text-sm font-mono font-extrabold block mt-0.5 truncate ${
+              sobrou
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatarMoeda(Math.abs(saldoMes))}
+          </strong>
+        </div>
       </div>
 
       {/* CARDS RESUMO DO MÊS: GASTOS E ECONOMIAS (SEM RESÍDUO) */}
@@ -120,19 +172,19 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
         </div>
       </div>
 
-      {/* GRÁFICO DE BARRAS DOS 5 MESES (Substituindo o antigo gráfico de rosca) */}
+      {/* GRÁFICO DE BARRAS DOS 5 MESES (RECEITA VS DESPESA) */}
       <div className="bg-white dark:bg-slate-900 rounded-3xl p-5 border border-slate-200 dark:border-slate-800 shadow-xs space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <BarChart3 className="w-4 h-4 text-blue-800 dark:text-blue-400" />
             <h3 className="font-bold text-sm text-slate-900 dark:text-white">
-              Visão Temporal de 5 Meses (Passado • Presente • Futuro)
+              Receita e Despesa (5 Meses)
             </h3>
           </div>
         </div>
 
         <p className="text-xs text-slate-500">
-          Veja quanto foi gasto nos <strong>2 meses anteriores</strong>, acompanhe o <strong>mês atual</strong> e antecipe os <strong>gastos futuros</strong> para os <strong>próximos 2 meses</strong>.
+          Compare o que <strong>entrou</strong> e o que <strong>saiu</strong> nos 2 meses anteriores, no mês atual e nos próximos 2 meses.
         </p>
 
         {/* Componente Gráfico dos 5 Meses */}

@@ -17,6 +17,7 @@ import {
   Cofrinho,
   CofrinhoDeposito,
   CofrinhoComProgresso,
+  Receita,
 } from '../types';
 import { getHojeIso, calcularProximoVencimento, extrairPartesData, derivarStatus } from '../utils/dates';
 import { dividirEmParcelas, reaisParaCentavos, centavosParaReais, parseMoedaParaCentavos } from '../utils/finance';
@@ -1419,6 +1420,23 @@ export async function obterMetricasDashboard(mesAnoRef?: string): Promise<Dashbo
   const reservaAcumuladaTotal = (stmtCofTotal.getAsObject().totalGeral as number) || 0;
   stmtCofTotal.free();
 
+  // 8b. Total de receitas do mês selecionado (em centavos)
+  let totalReceitasMes = 0;
+  try {
+    const stmtRecMes = db.prepare(`
+      SELECT COALESCE(SUM(valor), 0) AS totalReceitas
+      FROM receitas
+      WHERE strftime('%Y-%m', data) = ?;
+    `);
+    stmtRecMes.bind([mesAnoAtual]);
+    stmtRecMes.step();
+    totalReceitasMes = (stmtRecMes.getAsObject().totalReceitas as number) || 0;
+    stmtRecMes.free();
+  } catch (err) {
+    console.warn('Tabela receitas ainda indisponível:', err);
+  }
+  const saldoMes = totalReceitasMes - totalGastosMes;
+
   // 9. Linha do Tempo de 5 Meses (-2 meses passados, mês atual e +2 meses futuros)
   const mesesEvolucao: any[] = [];
   const nomesMeses = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
@@ -1454,6 +1472,20 @@ export async function obterMetricasDashboard(mesAnoRef?: string): Promise<Dashbo
     const econ = (stmtMesCof.getAsObject().economias as number) || 0;
     stmtMesCof.free();
 
+    // Receitas do mês
+    let receitasMes = 0;
+    try {
+      const stmtMesRec = db.prepare(`
+        SELECT COALESCE(SUM(valor), 0) AS receitas
+        FROM receitas
+        WHERE strftime('%Y-%m', data) = ?;
+      `);
+      stmtMesRec.bind([mStr]);
+      stmtMesRec.step();
+      receitasMes = (stmtMesRec.getAsObject().receitas as number) || 0;
+      stmtMesRec.free();
+    } catch {}
+
     mesesEvolucao.push({
       mesAno: mStr,
       label: lbl,
@@ -1462,6 +1494,7 @@ export async function obterMetricasDashboard(mesAnoRef?: string): Promise<Dashbo
       total: row.pago + row.pendente,
       gastos: row.pago + row.pendente,
       economias: econ,
+      receitas: receitasMes,
       tipoMes,
     });
   }
@@ -1485,6 +1518,8 @@ export async function obterMetricasDashboard(mesAnoRef?: string): Promise<Dashbo
     totalReservasMes: 0,
     residualMes: 0,
     reservaAcumuladaTotal,
+    totalReceitasMes,
+    saldoMes,
     gastosPorCategoria,
     evolucaoMensal: mesesEvolucao,
     proximosVencimentos: listaDestaque.slice(0, 6),
@@ -1558,3 +1593,117 @@ export async function registrarNotificacaoEnviadaNoBanco(
   );
   persistirDb();
 }
+
+// ==========================================
+// RECEITAS (ENTRADAS DO MÊS)
+// ==========================================
+
+export interface NovaReceitaInput {
+  descricao: string;
+  valor: number | string; // Em reais (convertido com segurança para centavos)
+  data: string; // YYYY-MM-DD
+  observacoes?: string;
+}
+
+export interface EditarReceitaInput extends NovaReceitaInput {
+  id: number;
+}
+
+function validarDataIso(data: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(data.trim());
+}
+
+export async function listarReceitas(mesAno?: string): Promise<Receita[]> {
+  const db = await getDb();
+  let sql = `
+    SELECT id, descricao, valor, data, observacoes, data_criacao
+    FROM receitas
+  `;
+  const params: any[] = [];
+
+  if (mesAno && mesAno !== 'todos') {
+    sql += " WHERE strftime('%Y-%m', data) = ?";
+    params.push(mesAno);
+  }
+
+  sql += ' ORDER BY data ASC, id ASC;';
+
+  const stmt = db.prepare(sql);
+  stmt.bind(params);
+
+  const receitas: Receita[] = [];
+  while (stmt.step()) {
+    const row = stmt.getAsObject() as any;
+    receitas.push({
+      id: row.id,
+      descricao: row.descricao,
+      valor: row.valor,
+      data: row.data,
+      observacoes: row.observacoes || null,
+      data_criacao: row.data_criacao,
+    });
+  }
+  stmt.free();
+  return receitas;
+}
+
+export async function criarReceita(input: NovaReceitaInput): Promise<number> {
+  const descricao = (input.descricao || '').trim();
+  if (!descricao) {
+    throw new Error('Informe a descrição da receita.');
+  }
+  const valorCentavos = parseMoedaParaCentavos(input.valor);
+  if (valorCentavos <= 0) {
+    throw new Error('O valor da receita deve ser maior que zero.');
+  }
+  const data = (input.data || '').trim();
+  if (!validarDataIso(data)) {
+    throw new Error('Informe uma data válida.');
+  }
+
+  const hoje = getHojeIso();
+  return await executarEmTransacao((db) => {
+    db.run(
+      `INSERT INTO receitas (descricao, valor, data, observacoes, data_criacao)
+       VALUES (?, ?, ?, ?, ?);`,
+      [descricao, valorCentavos, data, input.observacoes?.trim() || null, hoje]
+    );
+    const res = db.exec('SELECT last_insert_rowid() as id;');
+    const id = res[0]?.values[0]?.[0] as number;
+    if (!id) {
+      throw new Error('Falha ao obter identificador da receita criada.');
+    }
+    return id;
+  });
+}
+
+export async function atualizarReceita(input: EditarReceitaInput): Promise<void> {
+  const descricao = (input.descricao || '').trim();
+  if (!descricao) {
+    throw new Error('Informe a descrição da receita.');
+  }
+  const valorCentavos = parseMoedaParaCentavos(input.valor);
+  if (valorCentavos <= 0) {
+    throw new Error('O valor da receita deve ser maior que zero.');
+  }
+  const data = (input.data || '').trim();
+  if (!validarDataIso(data)) {
+    throw new Error('Informe uma data válida.');
+  }
+
+  await executarEmTransacao((db) => {
+    db.run(
+      `UPDATE receitas
+       SET descricao = ?, valor = ?, data = ?, observacoes = ?
+       WHERE id = ?;`,
+      [descricao, valorCentavos, data, input.observacoes?.trim() || null, input.id]
+    );
+  });
+}
+
+export async function excluirReceita(id: number): Promise<void> {
+  await executarEmTransacao((db) => {
+    db.run('DELETE FROM receitas WHERE id = ?;', [id]);
+  });
+}
+
