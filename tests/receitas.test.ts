@@ -160,4 +160,37 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(conteudo).toContain('Desenvolvido pela 3facil');
     expect(conteudo).toContain('CardSenhaAcesso');
   });
+
+  it('remove o resumo Entrou, Saiu e Sobrou da tela inicial mantendo o botão Nova Receita', () => {
+    const lista = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/ListaMinhasDespesas.tsx'),
+      'utf-8'
+    );
+    expect(lista).not.toContain('Entrou');
+    expect(lista).not.toContain('Sobrou');
+    expect(lista).not.toContain('Faltou');
+    expect(lista).not.toContain('totalReceitasMes');
+    expect(lista).toContain('Nova Receita');
+  });
+
+  it('exibe o resumo Entrou, Saiu e Sobrou na parte mais baixa da tela de Gráficos, depois dos gráficos', () => {
+    const graficos = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/GraficosSimplesView.tsx'),
+      'utf-8'
+    );
+    const posGrafico = graficos.indexOf('<GraficoBarras');
+    const posResumo = graficos.indexOf('data-testid="resumo-entrou-saiu-sobrou"');
+    const posEntrou = graficos.indexOf('Entrou');
+    const posSobrou = graficos.indexOf("sobrou ? 'Sobrou' : 'Faltou'");
+
+    expect(posGrafico).toBeGreaterThan(-1);
+    expect(posResumo).toBeGreaterThan(posGrafico);
+    expect(posEntrou).toBeGreaterThan(posResumo);
+    expect(posSobrou).toBeGreaterThan(posResumo);
+    expect(graficos).toContain('totalReceitasMes');
+    expect(graficos).toContain('totalGastosMes');
+    expect(graficos).toContain('saldoMes');
+    expect(graficos).toContain('text-emerald-600');
+    expect(graficos).toContain('text-rose-600');
+  });
 });

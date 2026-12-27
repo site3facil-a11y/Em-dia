@@ -77,54 +77,6 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
         </button>
       </div>
 
-      {/* RESUMO DO MÊS: ENTROU, SAIU, SOBROU */}
-      <div className="grid grid-cols-3 gap-2">
-        <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs text-center">
-          <span className="text-[10px] font-bold text-emerald-700 dark:text-emerald-400 uppercase block">
-            Entrou
-          </span>
-          <strong className="text-xs sm:text-sm font-mono font-extrabold text-emerald-600 dark:text-emerald-400 block mt-0.5 truncate">
-            {formatarMoeda(totalReceitasMes)}
-          </strong>
-        </div>
-
-        <div className="bg-white dark:bg-slate-900 p-3 rounded-2xl border border-rose-200/80 dark:border-rose-900/60 shadow-2xs text-center">
-          <span className="text-[10px] font-bold text-rose-700 dark:text-rose-400 uppercase block">
-            Saiu
-          </span>
-          <strong className="text-xs sm:text-sm font-mono font-extrabold text-rose-600 dark:text-rose-400 block mt-0.5 truncate">
-            {formatarMoeda(totalGastosMes)}
-          </strong>
-        </div>
-
-        <div
-          className={`bg-white dark:bg-slate-900 p-3 rounded-2xl border shadow-2xs text-center ${
-            sobrou
-              ? 'border-emerald-300 dark:border-emerald-800'
-              : 'border-rose-300 dark:border-rose-800'
-          }`}
-        >
-          <span
-            className={`text-[10px] font-bold uppercase block ${
-              sobrou
-                ? 'text-emerald-700 dark:text-emerald-400'
-                : 'text-rose-700 dark:text-rose-400'
-            }`}
-          >
-            {sobrou ? 'Sobrou' : 'Faltou'}
-          </span>
-          <strong
-            className={`text-xs sm:text-sm font-mono font-extrabold block mt-0.5 truncate ${
-              sobrou
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatarMoeda(Math.abs(saldoMes))}
-          </strong>
-        </div>
-      </div>
-
       {/* CARDS RESUMO DO MÊS: GASTOS E ECONOMIAS (SEM RESÍDUO) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {/* Gastos do Mês */}
@@ -221,6 +173,49 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
               </strong>
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* RESUMO DISCRETO DO MÊS: ENTROU, SAIU, SOBROU/FALTOU (NO FINAL DA TELA DE GRÁFICOS) */}
+      <div
+        data-testid="resumo-entrou-saiu-sobrou"
+        className="bg-white/80 dark:bg-slate-900/70 px-3.5 py-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]"
+      >
+        <div className="flex-1 text-left min-w-0">
+          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+            Entrou
+          </span>
+          <strong className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs truncate block">
+            {formatarMoeda(totalReceitasMes)}
+          </strong>
+        </div>
+
+        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+
+        <div className="flex-1 text-center min-w-0">
+          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+            Saiu
+          </span>
+          <strong className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs truncate block">
+            {formatarMoeda(totalGastosMes)}
+          </strong>
+        </div>
+
+        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+
+        <div className="flex-1 text-right min-w-0">
+          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+            {sobrou ? 'Sobrou' : 'Faltou'}
+          </span>
+          <strong
+            className={`font-mono font-bold text-xs truncate block ${
+              sobrou
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-rose-600 dark:text-rose-400'
+            }`}
+          >
+            {formatarMoeda(Math.abs(saldoMes))}
+          </strong>
         </div>
       </div>
     </div>

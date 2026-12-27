@@ -546,10 +546,6 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
     return map;
   }, [parcelas]);
 
-  const totalMes = metrics ? metrics.totalPagoMes + metrics.totalAPagarMes : 0;
-  const totalEntrou = metrics?.totalReceitasMes || 0;
-  const totalSaldo = totalEntrou - totalMes;
-  const sobrouNoMes = totalSaldo >= 0;
   const atrasadasQtd = metrics?.qtdAtrasadas || 0;
   const vencendoHojeQtd = metrics?.qtdVencendoHoje || 0;
 
@@ -608,47 +604,6 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
         >
           <ChevronRight className="w-5 h-5" />
         </button>
-      </div>
-
-      {/* RESUMO DISCRETO DO MÊS: ENTROU • SAIU • SOBROU/FALTOU */}
-      <div className="bg-white dark:bg-slate-900 px-3 py-2 rounded-2xl border border-slate-200/90 dark:border-slate-800 shadow-2xs flex items-center justify-between gap-2 text-[11px]">
-        <button
-          type="button"
-          onClick={() => (receitas.length > 0 ? setFiltroStatus('receitas') : onNovaReceita())}
-          className="flex-1 text-left min-w-0 cursor-pointer hover:opacity-80 transition-opacity"
-          title="Ver ou cadastrar receitas do mês"
-        >
-          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">Entrou</span>
-          <strong className="font-mono font-extrabold text-emerald-600 dark:text-emerald-400 text-xs truncate block">
-            {formatarMoeda(totalEntrou)}
-          </strong>
-        </button>
-
-        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
-
-        <div className="flex-1 text-center min-w-0">
-          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">Saiu</span>
-          <strong className="font-mono font-extrabold text-rose-600 dark:text-rose-400 text-xs truncate block">
-            {formatarMoeda(totalMes)}
-          </strong>
-        </div>
-
-        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
-
-        <div className="flex-1 text-right min-w-0">
-          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
-            {sobrouNoMes ? 'Sobrou' : 'Faltou'}
-          </span>
-          <strong
-            className={`font-mono font-extrabold text-xs truncate block ${
-              sobrouNoMes
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatarMoeda(Math.abs(totalSaldo))}
-          </strong>
-        </div>
       </div>
 
       {/* FILTROS POR STATUS */}
