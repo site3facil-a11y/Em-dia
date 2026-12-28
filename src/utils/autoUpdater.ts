@@ -182,7 +182,7 @@ export async function checarAtualizacaoAuto(
   params: ChecarAtualizacaoParams = {}
 ): Promise<ResultadoChecagemAtualizacao | null> {
   const {
-    versaoAtual = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.36',
+    versaoAtual = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.37',
     nativeBuildAtual = typeof __NATIVE_BUILD__ === 'number' ? __NATIVE_BUILD__ : 3,
     ignorarIntervalo = false,
     fetchFn = typeof fetch !== 'undefined' ? fetch : undefined,

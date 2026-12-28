@@ -12,10 +12,11 @@ import {
   deveMostrarLembreteCopia,
   marcarLembreteCopiaVisto,
   registrarCopiaRealizada,
+  obterInfoUltimaCopia,
   INTERVALO_LEMBRETE_COPIA_MS,
   CHAVE_ULTIMA_COPIA_USUARIO,
 } from '../src/utils/copiaSeguranca';
-import { STORAGE_KEY_PIN } from '../src/utils/senhaAcesso';
+import { STORAGE_KEY_PIN, STORAGE_KEY_RECUPERACAO } from '../src/utils/senhaAcesso';
 
 function criarMockStorage(dadosIniciais: Record<string, string> = {}) {
   const store: Record<string, string> = { ...dadosIniciais };
@@ -57,6 +58,7 @@ describe('Cópia de segurança do Em Dia', () => {
       em_dia_lembretes_contas: '[1]',
       em_dia_config_lembretes_vencimento: '{"habilitado":true,"horario":"08:30"}',
       [STORAGE_KEY_PIN]: '{"version":1,"saltBase64":"aaa","hashBase64":"bbb","iterations":100000,"length":4,"biometriaAtiva":false}',
+      [STORAGE_KEY_RECUPERACAO]: '{"saltBase64":"ccc","hashBase64":"ddd","expiraEmMs":9999999,"tentativas":0}',
       em_dia_pin_tentativas_v1: '{"erros":2,"bloqueadoAteMs":0}',
     });
 
@@ -73,7 +75,7 @@ describe('Cópia de segurança do Em Dia', () => {
     });
 
     const copia = montarCopiaSeguranca(db.export(), {
-      versaoApp: '10.0.36',
+      versaoApp: '10.0.37',
       storage: storageOrigem,
       agora,
       resumo,
@@ -81,6 +83,7 @@ describe('Cópia de segurança do Em Dia', () => {
 
     const texto = JSON.stringify(copia);
     expect(texto).not.toContain(STORAGE_KEY_PIN);
+    expect(texto).not.toContain(STORAGE_KEY_RECUPERACAO);
     expect(texto).not.toContain('em_dia_pin_tentativas_v1');
     expect(texto).not.toContain('saltBase64');
     expect(copia.configuracoes).toEqual({
@@ -113,7 +116,7 @@ describe('Cópia de segurança do Em Dia', () => {
     });
 
     const copia = montarCopiaSeguranca(dbOrigem.export(), {
-      versaoApp: '10.0.36',
+      versaoApp: '10.0.37',
       storage: storageOrigem,
       agora: new Date(2026, 11, 27, 10, 0, 0),
       resumo: contarRegistrosBanco(dbOrigem),
@@ -219,6 +222,11 @@ describe('Cópia de segurança do Em Dia', () => {
     expect(card).toContain('não inclui a senha de acesso');
     expect(card).toContain('continuará valendo');
     expect(card).toContain('restaurada com sucesso');
+    expect(card).toContain('Salvar em Documentos');
+    expect(card).toContain('Salvar em Downloads');
+    expect(card).toContain('Compartilhar');
+    expect(card).toContain('Local onde foi guardada');
+    expect(card).toContain('confirmacao-local-copia');
 
     const config = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/ConfiguracoesView.tsx'),
@@ -230,5 +238,23 @@ describe('Cópia de segurança do Em Dia', () => {
     expect(app).toContain('deveMostrarLembreteCopia');
     expect(app).toContain('marcarLembreteCopiaVisto');
     expect(app).toContain('lembrete-copia-mensal');
+  });
+
+  it('salva e recupera data, nome do arquivo e local da última cópia realizada', () => {
+    const storage = criarMockStorage();
+    const agora = new Date(2026, 11, 28, 14, 25, 0);
+    registrarCopiaRealizada(storage, agora, {
+      fileName: 'em-dia-copia-2026-12-28.json',
+      destino: 'downloads',
+      localExibicao: 'Pasta Downloads',
+    });
+
+    const info = obterInfoUltimaCopia(storage);
+    expect(info).toEqual({
+      criadoEm: agora.toISOString(),
+      fileName: 'em-dia-copia-2026-12-28.json',
+      destino: 'downloads',
+      localExibicao: 'Pasta Downloads',
+    });
   });
 });

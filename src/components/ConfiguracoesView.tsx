@@ -1366,24 +1366,24 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
           href="https://www.3facil.com"
           target="_blank"
           rel="noopener noreferrer"
-          className="flex items-center justify-center gap-3 px-4 py-3 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/70 dark:bg-slate-900/60 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors cursor-pointer"
+          className="flex items-center justify-center gap-4 px-5 py-4 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 bg-white/80 dark:bg-slate-900/70 hover:bg-slate-50 dark:hover:bg-slate-900 transition-colors cursor-pointer"
         >
-          {/* Espaço reservado para o logotipo oficial da 3facil (public/3facil-logo.png) */}
-          <div className="w-9 h-9 rounded-lg border border-dashed border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/60 flex items-center justify-center flex-shrink-0 overflow-hidden">
+          {/* Logotipo oficial da 3facil (public/3facil-logo.webp) */}
+          <div className="w-16 h-16 rounded-2xl border border-slate-200/90 dark:border-slate-700/80 bg-white flex items-center justify-center flex-shrink-0 overflow-hidden shadow-xs">
             {logo3facilDisponivel && (
               <img
-                src="./3facil-logo.png"
+                src="./3facil-logo.webp"
                 alt="Logotipo 3facil"
-                className="w-full h-full object-contain p-1"
+                className="w-full h-full object-contain scale-[1.85]"
                 onError={() => setLogo3facilDisponivel(false)}
               />
             )}
           </div>
-          <div className="text-left leading-tight">
-            <span className="text-xs font-bold text-slate-700 dark:text-slate-200 block">
+          <div className="text-left leading-snug">
+            <span className="text-sm font-extrabold text-slate-800 dark:text-slate-100 block">
               3facil.com
             </span>
-            <span className="text-[11px] text-slate-500 dark:text-slate-400 block">
+            <span className="text-xs text-slate-500 dark:text-slate-300 block">
               Desenvolvido pela 3facil
             </span>
           </div>

@@ -1,13 +1,22 @@
+import fs from 'fs';
+import path from 'path';
 import { describe, it, expect } from 'vitest';
 import {
   STORAGE_KEY_PIN,
+  STORAGE_KEY_RECUPERACAO,
+  CODIGO_RECUPERACAO_VALIDADE_MS,
   StorageLike,
   validarFormatoSenha,
+  validarFormatoEmail,
+  mascararEmail,
   ativarSenha,
   isSenhaAtiva,
   verificarSenha,
   trocarSenha,
   desativarSenha,
+  atualizarEmailRecuperacao,
+  solicitarCodigoRecuperacao,
+  redefinirSenhaComCodigo,
   obterConfigSenha,
 } from '../src/utils/senhaAcesso';
 
@@ -96,5 +105,117 @@ describe('Senha de acesso local (PIN 4 a 6 dígitos)', () => {
     expect(quinta.valida).toBe(false);
     expect(quinta.aguardarSegundos).toBeGreaterThan(0);
     expect(isSenhaAtiva(storage)).toBe(true);
+  });
+
+  it('valida e mascara e-mail de recuperação e preserva o e-mail ao trocar senha', async () => {
+    expect(validarFormatoEmail('maria@exemplo.com')).toBe(true);
+    expect(validarFormatoEmail('invalido')).toBe(false);
+    expect(mascararEmail('maria@exemplo.com')).toBe('ma***@exemplo.com');
+
+    const storage = criarStorageEmMemoria();
+    await ativarSenha('1234', {
+      emailRecuperacao: 'Maria@Exemplo.com',
+      storage,
+    });
+    expect(obterConfigSenha(storage)?.emailRecuperacao).toBe('maria@exemplo.com');
+
+    await trocarSenha('1234', '4321', storage);
+    expect(obterConfigSenha(storage)?.emailRecuperacao).toBe('maria@exemplo.com');
+
+    await atualizarEmailRecuperacao('4321', 'novo@exemplo.com', storage);
+    expect(obterConfigSenha(storage)?.emailRecuperacao).toBe('novo@exemplo.com');
+  });
+
+  it('retorna aviso claro quando o serviço de e-mail ainda não está configurado', async () => {
+    const storage = criarStorageEmMemoria();
+    await ativarSenha('1234', { emailRecuperacao: 'dono@exemplo.com', storage });
+
+    const res = await solicitarCodigoRecuperacao({ storage, endpoint: '' });
+    expect(res.ok).toBe(false);
+    expect(res.motivo).toBe('nao_configurado');
+    expect(storage.getItem(STORAGE_KEY_RECUPERACAO)).toBeNull();
+    expect((await verificarSenha('1234', storage)).valida).toBe(true);
+  });
+
+  it('envia código de 6 dígitos, recusa código errado/vencido e redefine senha com código certo sem perder e-mail', async () => {
+    const storage = criarStorageEmMemoria();
+    const agoraMs = new Date('2026-12-28T12:00:00.000Z').getTime();
+    await ativarSenha('1234', { emailRecuperacao: 'joao@exemplo.com', storage });
+
+    let codigoEnviado = '';
+    let payloadRecebido: any = null;
+    const mockFetch = async (_url: any, init?: any) => {
+      payloadRecebido = JSON.parse(init.body);
+      codigoEnviado = payloadRecebido.codigo;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const sol = await solicitarCodigoRecuperacao({
+      storage,
+      endpoint: 'https://exemplo.com/api/recuperar-senha',
+      fetchFn: mockFetch as typeof fetch,
+      agoraMs,
+    });
+
+    expect(sol.ok).toBe(true);
+    expect(sol.emailMascarado).toBe('jo**@exemplo.com');
+    expect(payloadRecebido.email).toBe('joao@exemplo.com');
+    expect(/^\d{6}$/.test(codigoEnviado)).toBe(true);
+    // Código nunca fica salvo em texto puro
+    expect(storage.getItem(STORAGE_KEY_RECUPERACAO) || '').not.toContain(codigoEnviado);
+
+    // Código errado é recusado e não altera a senha existente
+    const codigoErrado = codigoEnviado === '000000' ? '111111' : '000000';
+    const erroRes = await redefinirSenhaComCodigo(codigoErrado, '9876', {
+      storage,
+      agoraMs: agoraMs + 60_000,
+    });
+    expect(erroRes.ok).toBe(false);
+    expect((await verificarSenha('1234', storage)).valida).toBe(true);
+
+    // Código vencido é recusado e não altera a senha existente
+    const vencidoRes = await redefinirSenhaComCodigo(codigoEnviado, '9876', {
+      storage,
+      agoraMs: agoraMs + CODIGO_RECUPERACAO_VALIDADE_MS + 1000,
+    });
+    expect(vencidoRes.ok).toBe(false);
+    expect(vencidoRes.mensagem).toContain('venceu');
+    expect((await verificarSenha('1234', storage)).valida).toBe(true);
+
+    // Solicita novo código e redefine com o código certo
+    await solicitarCodigoRecuperacao({
+      storage,
+      endpoint: 'https://exemplo.com/api/recuperar-senha',
+      fetchFn: mockFetch as typeof fetch,
+      agoraMs: agoraMs + 200_000,
+    });
+
+    const okRes = await redefinirSenhaComCodigo(codigoEnviado, '987654', {
+      storage,
+      agoraMs: agoraMs + 250_000,
+    });
+    expect(okRes.ok).toBe(true);
+    expect((await verificarSenha('1234', storage)).valida).toBe(false);
+    expect((await verificarSenha('987654', storage)).valida).toBe(true);
+    expect(obterConfigSenha(storage)?.emailRecuperacao).toBe('joao@exemplo.com');
+    expect(storage.getItem(STORAGE_KEY_RECUPERACAO)).toBeNull();
+  });
+
+  it('expõe recuperação por e-mail nos Ajustes e na tela de bloqueio sem o aviso antigo', () => {
+    const card = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/CardSenhaAcesso.tsx'),
+      'utf-8'
+    );
+    expect(card).toContain('E-mail de recuperação');
+    expect(card).not.toContain('sem recuperação por e-mail');
+    expect(card).not.toContain('não há como recuperar os dados protegidos');
+
+    const tela = fs.readFileSync(
+      path.resolve(process.cwd(), 'src/components/TelaBloqueioSenha.tsx'),
+      'utf-8'
+    );
+    expect(tela).toContain('Esqueci minha senha');
+    expect(tela).toContain('Enviar código para meu e-mail');
+    expect(tela).toContain('Redefinir senha e entrar');
   });
 });

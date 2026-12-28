@@ -1,13 +1,26 @@
 import React, { useState, useEffect } from 'react';
-import { Lock, ShieldCheck, KeyRound, Fingerprint, AlertTriangle, CheckCircle, Unlock } from 'lucide-react';
+import {
+  Lock,
+  ShieldCheck,
+  KeyRound,
+  Fingerprint,
+  AlertTriangle,
+  CheckCircle,
+  Unlock,
+  Mail,
+} from 'lucide-react';
 import {
   obterConfigSenha,
   ativarSenha,
   trocarSenha,
   desativarSenha,
+  atualizarEmailRecuperacao,
   validarFormatoSenha,
+  validarFormatoEmail,
+  mascararEmail,
   definirBiometriaAtiva,
   verificarBiometriaDisponivel,
+  isServicoEmailRecuperacaoConfigurado,
 } from '../utils/senhaAcesso';
 import { ModalBase, ModalBotoesRodape } from './ModalBase';
 
@@ -15,7 +28,7 @@ interface CardSenhaAcessoProps {
   onBloquearAgora?: () => void;
 }
 
-type ModoModalSenha = 'ativar' | 'trocar' | 'desativar' | null;
+type ModoModalSenha = 'ativar' | 'trocar' | 'email' | 'desativar' | null;
 
 export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgora }) => {
   const [config, setConfig] = useState(() => obterConfigSenha());
@@ -25,9 +38,12 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
   const [senhaAtual, setSenhaAtual] = useState('');
   const [novaSenha, setNovaSenha] = useState('');
   const [confirmarSenha, setConfirmarSenha] = useState('');
+  const [emailRecuperacao, setEmailRecuperacao] = useState('');
   const [erroModal, setErroModal] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [msgSucesso, setMsgSucesso] = useState<string | null>(null);
+
+  const servicoEmailConfigurado = isServicoEmailRecuperacaoConfigurado();
 
   useEffect(() => {
     let ativo = true;
@@ -43,6 +59,7 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
     setSenhaAtual('');
     setNovaSenha('');
     setConfirmarSenha('');
+    setEmailRecuperacao(modo === 'email' ? config?.emailRecuperacao || '' : '');
     setErroModal(null);
     setModoModal(modo);
   };
@@ -53,6 +70,7 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
     setSenhaAtual('');
     setNovaSenha('');
     setConfirmarSenha('');
+    setEmailRecuperacao('');
     setErroModal(null);
   };
 
@@ -78,7 +96,15 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
           setErroModal('As duas senhas não são iguais.');
           return;
         }
-        const novaConfig = await ativarSenha(novaSenha, { biometriaAtiva: false });
+        const emailLimpo = emailRecuperacao.trim();
+        if (emailLimpo && !validarFormatoEmail(emailLimpo)) {
+          setErroModal('Informe um e-mail de recuperação válido.');
+          return;
+        }
+        const novaConfig = await ativarSenha(novaSenha, {
+          biometriaAtiva: false,
+          emailRecuperacao: emailLimpo || undefined,
+        });
         setConfig(novaConfig);
         fecharModal();
         notificar('Senha de acesso ativada neste aparelho.');
@@ -95,6 +121,15 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
         setConfig(obterConfigSenha());
         fecharModal();
         notificar('Senha alterada com sucesso.');
+      } else if (modoModal === 'email') {
+        if (!validarFormatoEmail(emailRecuperacao)) {
+          setErroModal('Informe um e-mail de recuperação válido.');
+          return;
+        }
+        const atualizado = await atualizarEmailRecuperacao(senhaAtual, emailRecuperacao);
+        setConfig(atualizado);
+        fecharModal();
+        notificar('E-mail de recuperação salvo com sucesso.');
       } else if (modoModal === 'desativar') {
         await desativarSenha(senhaAtual);
         setConfig(null);
@@ -171,6 +206,30 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
         </button>
       ) : (
         <div className="space-y-3">
+          {/* E-mail de recuperação cadastrado */}
+          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Mail className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0" />
+              <div className="min-w-0">
+                <span className="text-xs font-bold text-slate-800 dark:text-slate-100 block">
+                  E-mail de recuperação
+                </span>
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 block truncate">
+                  {config?.emailRecuperacao
+                    ? mascararEmail(config.emailRecuperacao)
+                    : 'Nenhum e-mail cadastrado ainda'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => abrirModal('email')}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-600 bg-white dark:bg-slate-900 hover:bg-slate-100 dark:hover:bg-slate-800 text-[11px] font-bold text-slate-700 dark:text-slate-200 flex-shrink-0 cursor-pointer transition-colors"
+            >
+              {config?.emailRecuperacao ? 'Alterar' : 'Cadastrar'}
+            </button>
+          </div>
+
           {biometriaDisponivel && (
             <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5">
@@ -235,16 +294,18 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
         </div>
       )}
 
-      {/* Modal: Ativar / Trocar / Desativar */}
+      {/* Modal: Ativar / Trocar / E-mail de recuperação / Desativar */}
       <ModalBase
         aberto={modoModal !== null}
         onFechar={fecharModal}
-        icone={<Lock className="w-5 h-5" />}
+        icone={modoModal === 'email' ? <Mail className="w-5 h-5" /> : <Lock className="w-5 h-5" />}
         titulo={
           modoModal === 'ativar'
             ? 'Ativar senha de acesso'
             : modoModal === 'trocar'
             ? 'Trocar senha de acesso'
+            : modoModal === 'email'
+            ? 'E-mail de recuperação'
             : 'Desativar senha de acesso'
         }
         subtitulo={
@@ -252,6 +313,8 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
             ? 'Escolha uma senha numérica de 4 a 6 dígitos'
             : modoModal === 'trocar'
             ? 'Informe a senha atual e escolha uma nova'
+            : modoModal === 'email'
+            ? 'Usado para enviar um código se você esquecer a senha'
             : 'Digite a senha atual para desativar o bloqueio'
         }
         asForm={true}
@@ -265,6 +328,8 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
                 ? 'Ativar senha'
                 : modoModal === 'trocar'
                 ? 'Salvar nova senha'
+                : modoModal === 'email'
+                ? 'Salvar e-mail'
                 : 'Desativar'
             }
             textoSaving="Verificando..."
@@ -275,10 +340,15 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
         }
       >
         {modoModal === 'ativar' && (
-          <div className="p-3 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2 leading-relaxed">
-            <AlertTriangle className="w-4 h-4 text-amber-600 dark:text-amber-400 flex-shrink-0 mt-0.5" />
+          <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs flex items-start gap-2 leading-relaxed">
+            <AlertTriangle className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
             <span>
-              <strong>Atenção:</strong> esta senha fica guardada somente neste aparelho, sem recuperação por e-mail. Se você esquecer a senha, não há como recuperar os dados protegidos.
+              Cadastre um e-mail abaixo para poder recuperar sua senha com um código de 6 números se esquecer. Suas contas e receitas não são apagadas.
+              {!servicoEmailConfigurado && (
+                <span className="block mt-1 text-blue-800/80 dark:text-blue-300/80">
+                  O envio automático de e-mail depende de configuração do serviço de e-mail do aplicativo.
+                </span>
+              )}
             </span>
           </div>
         )}
@@ -289,7 +359,7 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
           </div>
         )}
 
-        {(modoModal === 'trocar' || modoModal === 'desativar') && (
+        {(modoModal === 'trocar' || modoModal === 'email' || modoModal === 'desativar') && (
           <div>
             <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
               Senha atual *
@@ -344,6 +414,27 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
               />
             </div>
           </>
+        )}
+
+        {(modoModal === 'ativar' || modoModal === 'email') && (
+          <div>
+            <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300 mb-1">
+              {modoModal === 'email' ? 'E-mail de recuperação *' : 'E-mail de recuperação'}
+            </label>
+            <input
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              required={modoModal === 'email'}
+              placeholder="seuemail@exemplo.com"
+              value={emailRecuperacao}
+              onChange={(e) => setEmailRecuperacao(e.target.value)}
+              className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+            />
+            <p className="text-[11px] text-slate-400 mt-1">
+              Usado apenas se você precisar recuperar a senha.
+            </p>
+          </div>
         )}
       </ModalBase>
     </div>

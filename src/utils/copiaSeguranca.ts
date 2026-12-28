@@ -7,12 +7,29 @@
  */
 import type { Database } from 'sql.js';
 import { getDb, persistirDbImediato, restaurarArquivoSqlite, validarCabecalhoSqlite } from '../db/sqlite';
-import { uint8ArrayToBase64, base64ToArrayBuffer, exportarOuCompartilharArquivo } from './fileExport';
-import { STORAGE_KEY_PIN } from './senhaAcesso';
+import {
+  uint8ArrayToBase64,
+  base64ToArrayBuffer,
+  exportarOuCompartilharArquivo,
+  salvarArquivoNoDispositivo,
+  salvarArquivoNaPastaDownloads,
+  isFilesystemDisponivel,
+} from './fileExport';
+import { STORAGE_KEY_PIN, STORAGE_KEY_RECUPERACAO } from './senhaAcesso';
 
 export const CHAVE_ULTIMA_COPIA_USUARIO = 'em_dia_ultima_copia_seguranca_em';
+export const CHAVE_ULTIMA_COPIA_INFO = 'em_dia_ultima_copia_info_v1';
 export const CHAVE_ULTIMO_LEMBRETE_COPIA = 'em_dia_ultimo_lembrete_copia_ts';
 export const INTERVALO_LEMBRETE_COPIA_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias (no máximo 1x por mês)
+
+export type DestinoCopiaSeguranca = 'documentos' | 'downloads' | 'compartilhar';
+
+export interface InfoUltimaCopia {
+  criadoEm: string; // ISO 8601
+  fileName: string;
+  destino: DestinoCopiaSeguranca;
+  localExibicao: string;
+}
 
 // Apenas configurações de preferência do app entram na cópia.
 export const CHAVES_CONFIGURACAO_PERMITIDAS = [
@@ -24,6 +41,7 @@ export const CHAVES_CONFIGURACAO_PERMITIDAS = [
 // Chaves estritamente proibidas (defesa em profundidade).
 const CHAVES_PROIBIDAS = new Set<string>([
   STORAGE_KEY_PIN,
+  STORAGE_KEY_RECUPERACAO,
   'em_dia_pin_tentativas_v1',
 ]);
 
@@ -102,6 +120,18 @@ export function formatarDataCopia(dataIsoOuDate: string | Date): string {
   const mes = String(d.getMonth() + 1).padStart(2, '0');
   const ano = d.getFullYear();
   return `${dia}/${mes}/${ano}`;
+}
+
+/**
+ * Formata uma data ISO com hora para exibição clara (DD/MM/AAAA às HH:mm).
+ */
+export function formatarDataHoraCopia(dataIsoOuDate: string | Date): string {
+  const d = typeof dataIsoOuDate === 'string' ? new Date(dataIsoOuDate) : dataIsoOuDate;
+  if (Number.isNaN(d.getTime())) return '';
+  const data = formatarDataCopia(d);
+  const hora = String(d.getHours()).padStart(2, '0');
+  const min = String(d.getMinutes()).padStart(2, '0');
+  return `${data} às ${hora}:${min}`;
 }
 
 /**
@@ -198,7 +228,7 @@ export function montarCopiaSeguranca(
   const agora = opcoes?.agora || new Date();
   const versaoApp =
     opcoes?.versaoApp ||
-    (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.36');
+    (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.37');
 
   return {
     app: 'em-dia',
@@ -297,17 +327,31 @@ export function validarCopiaSeguranca(conteudoTexto: string): ResultadoValidacao
 }
 
 /**
- * Registra a data em que a pessoa concluiu uma cópia de segurança manual.
+ * Registra a data e, quando disponível, o nome do arquivo e o local onde a cópia foi guardada.
  */
 export function registrarCopiaRealizada(
   storageCustom?: StorageSimples,
-  agora: Date = new Date()
+  agora: Date = new Date(),
+  infoLocal?: {
+    fileName: string;
+    destino: DestinoCopiaSeguranca;
+    localExibicao: string;
+  }
 ): void {
   const store = getStorage(storageCustom);
   if (!store) return;
   try {
     store.setItem(CHAVE_ULTIMA_COPIA_USUARIO, agora.toISOString());
     store.setItem(CHAVE_ULTIMO_LEMBRETE_COPIA, String(agora.getTime()));
+    if (infoLocal) {
+      const info: InfoUltimaCopia = {
+        criadoEm: agora.toISOString(),
+        fileName: infoLocal.fileName,
+        destino: infoLocal.destino,
+        localExibicao: infoLocal.localExibicao,
+      };
+      store.setItem(CHAVE_ULTIMA_COPIA_INFO, JSON.stringify(info));
+    }
   } catch {}
 }
 
@@ -320,6 +364,30 @@ export function obterDataUltimaCopia(storageCustom?: StorageSimples): string | n
   try {
     const val = store.getItem(CHAVE_ULTIMA_COPIA_USUARIO);
     return val && val.trim() ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Retorna os detalhes (data, nome do arquivo e local) da última cópia de segurança manual.
+ */
+export function obterInfoUltimaCopia(storageCustom?: StorageSimples): InfoUltimaCopia | null {
+  const store = getStorage(storageCustom);
+  if (!store) return null;
+  try {
+    const raw = store.getItem(CHAVE_ULTIMA_COPIA_INFO);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as InfoUltimaCopia;
+    if (
+      !parsed ||
+      typeof parsed.criadoEm !== 'string' ||
+      typeof parsed.fileName !== 'string' ||
+      typeof parsed.localExibicao !== 'string'
+    ) {
+      return null;
+    }
+    return parsed;
   } catch {
     return null;
   }
@@ -373,11 +441,19 @@ export function marcarLembreteCopiaVisto(
 }
 
 /**
- * Gera o arquivo único de cópia de segurança e abre o compartilhamento do celular (ou download no navegador).
+ * Gera o arquivo único de cópia de segurança e salva no destino escolhido:
+ * - 'documentos': grava direto na pasta Documentos do celular (ou download no navegador)
+ * - 'downloads': grava direto na pasta Downloads do celular (com fallback honesto para Documentos)
+ * - 'compartilhar': abre o compartilhamento do celular (WhatsApp, e-mail, Drive ou arquivos)
  */
-export async function criarECompartilharCopiaSeguranca(versaoApp?: string): Promise<{
+export async function salvarCopiaEmDestino(
+  destino: DestinoCopiaSeguranca,
+  versaoApp?: string
+): Promise<{
   fileName: string;
   dataFormatada: string;
+  destinoEfetivo: DestinoCopiaSeguranca;
+  localExibicao: string;
   resumo: ResumoCopiaSeguranca;
 }> {
   await persistirDbImediato();
@@ -393,21 +469,69 @@ export async function criarECompartilharCopiaSeguranca(versaoApp?: string): Prom
   const copia = montarCopiaSeguranca(binaryArray, { versaoApp, agora, resumo });
   const fileName = gerarNomeArquivoCopia(agora);
   const conteudoJson = JSON.stringify(copia);
+  const mimeType = 'application/json;charset=utf-8;';
 
-  await exportarOuCompartilharArquivo({
+  let destinoEfetivo: DestinoCopiaSeguranca = destino;
+  let localExibicao = 'Pasta Downloads do navegador';
+
+  if (destino === 'documentos') {
+    await salvarArquivoNoDispositivo({ fileName, data: conteudoJson, mimeType });
+    localExibicao = isFilesystemDisponivel() ? 'Pasta Documentos' : 'Pasta Downloads do navegador';
+  } else if (destino === 'downloads') {
+    const res = await salvarArquivoNaPastaDownloads({ fileName, data: conteudoJson, mimeType });
+    if (res.pastaReal === 'downloads') {
+      destinoEfetivo = 'downloads';
+      localExibicao = 'Pasta Downloads';
+    } else if (res.pastaReal === 'documentos') {
+      destinoEfetivo = 'documentos';
+      localExibicao = 'Pasta Documentos';
+    } else {
+      destinoEfetivo = 'downloads';
+      localExibicao = 'Pasta Downloads do navegador';
+    }
+  } else {
+    await exportarOuCompartilharArquivo({
+      fileName,
+      data: conteudoJson,
+      mimeType,
+      dialogTitle: 'Guardar cópia de segurança',
+      title: `Cópia Em Dia - ${formatarDataCopia(agora)}`,
+    });
+    localExibicao = isFilesystemDisponivel()
+      ? 'Compartilhado (WhatsApp, e-mail ou arquivos)'
+      : 'Pasta Downloads do navegador';
+  }
+
+  registrarCopiaRealizada(undefined, agora, {
     fileName,
-    data: conteudoJson,
-    mimeType: 'application/json;charset=utf-8;',
-    dialogTitle: 'Guardar cópia de segurança',
-    title: `Cópia Em Dia - ${formatarDataCopia(agora)}`,
+    destino: destinoEfetivo,
+    localExibicao,
   });
-
-  registrarCopiaRealizada(undefined, agora);
 
   return {
     fileName,
     dataFormatada: formatarDataCopia(agora),
+    destinoEfetivo,
+    localExibicao,
     resumo,
+  };
+}
+
+/**
+ * Gera o arquivo único de cópia de segurança e abre o compartilhamento do celular (ou download no navegador).
+ */
+export async function criarECompartilharCopiaSeguranca(versaoApp?: string): Promise<{
+  fileName: string;
+  dataFormatada: string;
+  localExibicao: string;
+  resumo: ResumoCopiaSeguranca;
+}> {
+  const resultado = await salvarCopiaEmDestino('compartilhar', versaoApp);
+  return {
+    fileName: resultado.fileName,
+    dataFormatada: resultado.dataFormatada,
+    localExibicao: resultado.localExibicao,
+    resumo: resultado.resumo,
   };
 }
 

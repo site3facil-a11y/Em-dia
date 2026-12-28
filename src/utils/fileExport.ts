@@ -126,6 +126,59 @@ export async function salvarArquivoNoDispositivo({
 }
 
 /**
+ * Tenta salvar o arquivo diretamente na pasta Downloads do celular.
+ * Se o sistema bloquear escrita direta em Download/ (Scoped Storage),
+ * salva na pasta Documentos e informa a pasta real onde o arquivo ficou.
+ */
+export async function salvarArquivoNaPastaDownloads({
+  fileName,
+  data,
+  mimeType = 'application/json;charset=utf-8;',
+}: {
+  fileName: string;
+  data: Uint8Array | string;
+  mimeType?: string;
+}): Promise<{ path: string; fileName: string; pastaReal: 'downloads' | 'documentos' | 'navegador' }> {
+  if (isFilesystemDisponivel()) {
+    try {
+      try {
+        const perm = await Filesystem.checkPermissions();
+        if (perm.publicStorage !== 'granted') {
+          await Filesystem.requestPermissions();
+        }
+      } catch {
+        // Segue tentando gravar
+      }
+
+      const base64Data = typeof data === 'string' ? stringToBase64(data) : uint8ArrayToBase64(data);
+
+      try {
+        const result = await Filesystem.writeFile({
+          path: `Download/${fileName}`,
+          data: base64Data,
+          directory: Directory.ExternalStorage,
+          recursive: true,
+        });
+        return { path: result.uri, fileName, pastaReal: 'downloads' };
+      } catch {
+        const fallback = await Filesystem.writeFile({
+          path: fileName,
+          data: base64Data,
+          directory: Directory.Documents,
+          recursive: true,
+        });
+        return { path: fallback.uri, fileName, pastaReal: 'documentos' };
+      }
+    } catch (err) {
+      console.warn('Aviso: Falha ao gravar na pasta Downloads/Documentos, usando download navegador:', err);
+    }
+  }
+
+  downloadNavegador(fileName, data, mimeType);
+  return { path: fileName, fileName, pastaReal: 'navegador' };
+}
+
+/**
  * Salva o arquivo no Google Drive.
  * No app nativo: envia o arquivo real (.sqlite) para o Google Drive via Share nativo com anexo de stream.
  * No navegador web: baixa o arquivo para upload manual no Drive.

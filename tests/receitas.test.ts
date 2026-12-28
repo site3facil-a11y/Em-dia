@@ -158,7 +158,17 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(conteudo).toContain('https://www.3facil.com');
     expect(conteudo).toContain('3facil.com');
     expect(conteudo).toContain('Desenvolvido pela 3facil');
+    expect(conteudo).toContain('./3facil-logo.webp');
+    expect(conteudo).toContain('object-contain');
+    expect(conteudo).toContain('w-16 h-16');
+    expect(conteudo).toContain('scale-[1.85]');
+    expect(conteudo).toContain('bg-white');
+    expect(conteudo).toContain('dark:text-slate-100');
+    expect(conteudo).toContain('dark:text-slate-300');
     expect(conteudo).toContain('CardSenhaAcesso');
+    const logoPath = path.resolve(process.cwd(), 'public/3facil-logo.webp');
+    expect(fs.existsSync(logoPath)).toBe(true);
+    expect(fs.statSync(logoPath).size).toBeGreaterThan(0);
   });
 
   it('remove o resumo Entrou, Saiu e Sobrou da tela inicial mantendo o botão Nova Receita', () => {

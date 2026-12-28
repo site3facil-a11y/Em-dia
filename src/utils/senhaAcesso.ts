@@ -7,10 +7,13 @@
 import { Capacitor } from '@capacitor/core';
 
 export const STORAGE_KEY_PIN = 'em_dia_pin_lock_v1';
+export const STORAGE_KEY_RECUPERACAO = 'em_dia_pin_recuperacao_v1';
 const STORAGE_KEY_TENTATIVAS = 'em_dia_pin_tentativas_v1';
 const PBKDF2_ITERATIONS = 100_000;
 const MAX_TENTATIVAS_ANTES_PAUSA = 5;
 const PAUSA_BASE_MS = 15_000;
+export const CODIGO_RECUPERACAO_VALIDADE_MS = 15 * 60 * 1000; // 15 minutos
+export const MAX_TENTATIVAS_CODIGO = 5;
 
 export interface ConfigSenhaAcesso {
   version: 1;
@@ -19,6 +22,14 @@ export interface ConfigSenhaAcesso {
   iterations: number;
   length: number; // 4, 5 ou 6
   biometriaAtiva: boolean;
+  emailRecuperacao?: string;
+}
+
+interface EstadoCodigoRecuperacao {
+  saltBase64: string;
+  hashBase64: string;
+  expiraEmMs: number;
+  tentativas: number;
 }
 
 interface EstadoTentativas {
@@ -67,10 +78,43 @@ export function validarFormatoSenha(senha: string): boolean {
   return /^\d{4,6}$/.test(senha);
 }
 
+export function validarFormatoEmail(email: string): boolean {
+  const limpo = email.trim();
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(limpo);
+}
+
+export function mascararEmail(email: string): string {
+  const limpo = email.trim();
+  const partes = limpo.split('@');
+  if (partes.length !== 2) return limpo;
+  const [usuario, dominio] = partes;
+  if (usuario.length <= 2) {
+    return `${usuario[0] || '*'}*@${dominio}`;
+  }
+  return `${usuario.slice(0, 2)}${'*'.repeat(Math.min(5, usuario.length - 2))}@${dominio}`;
+}
+
 function gerarSaltAleatoria(): Uint8Array {
   const salt = new Uint8Array(16);
   globalThis.crypto.getRandomValues(salt);
   return salt;
+}
+
+function gerarCodigo6Digitos(): string {
+  const buf = new Uint32Array(1);
+  globalThis.crypto.getRandomValues(buf);
+  const numero = buf[0] % 1_000_000;
+  return String(numero).padStart(6, '0');
+}
+
+async function derivarHashCodigo(codigo: string, salt: Uint8Array): Promise<Uint8Array> {
+  const encoder = new TextEncoder();
+  const codigoBytes = encoder.encode(codigo);
+  const combinado = new Uint8Array(salt.length + codigoBytes.length);
+  combinado.set(salt, 0);
+  combinado.set(codigoBytes, salt.length);
+  const digest = await globalThis.crypto.subtle.digest('SHA-256', combinado.buffer);
+  return new Uint8Array(digest);
 }
 
 async function derivarHashPin(
@@ -173,10 +217,15 @@ function limparTentativas(storageCustom?: StorageLike): void {
 
 export async function ativarSenha(
   senha: string,
-  opcoes?: { biometriaAtiva?: boolean; storage?: StorageLike }
+  opcoes?: { biometriaAtiva?: boolean; emailRecuperacao?: string; storage?: StorageLike }
 ): Promise<ConfigSenhaAcesso> {
   if (!validarFormatoSenha(senha)) {
     throw new Error('A senha deve ter entre 4 e 6 números.');
+  }
+
+  const emailLimpo = opcoes?.emailRecuperacao?.trim().toLowerCase() || '';
+  if (emailLimpo && !validarFormatoEmail(emailLimpo)) {
+    throw new Error('Informe um e-mail de recuperação válido.');
   }
 
   const salt = gerarSaltAleatoria();
@@ -189,6 +238,7 @@ export async function ativarSenha(
     iterations: PBKDF2_ITERATIONS,
     length: senha.length,
     biometriaAtiva: Boolean(opcoes?.biometriaAtiva),
+    ...(emailLimpo ? { emailRecuperacao: emailLimpo } : {}),
   };
 
   getStorage(opcoes?.storage).setItem(STORAGE_KEY_PIN, JSON.stringify(config));
@@ -273,8 +323,37 @@ export async function trocarSenha(
 
   await ativarSenha(novaSenha, {
     biometriaAtiva: configAtual.biometriaAtiva,
+    emailRecuperacao: configAtual.emailRecuperacao,
     storage: storageCustom,
   });
+}
+
+export async function atualizarEmailRecuperacao(
+  senhaAtual: string,
+  novoEmail: string,
+  storageCustom?: StorageLike
+): Promise<ConfigSenhaAcesso> {
+  const configAtual = obterConfigSenha(storageCustom);
+  if (!configAtual) {
+    throw new Error('Nenhuma senha está ativa no momento.');
+  }
+
+  const emailLimpo = novoEmail.trim().toLowerCase();
+  if (!validarFormatoEmail(emailLimpo)) {
+    throw new Error('Informe um e-mail de recuperação válido.');
+  }
+
+  const verificacao = await verificarSenha(senhaAtual, storageCustom);
+  if (!verificacao.valida) {
+    throw new Error(verificacao.mensagem || 'A senha atual está incorreta.');
+  }
+
+  const atualizado: ConfigSenhaAcesso = {
+    ...configAtual,
+    emailRecuperacao: emailLimpo,
+  };
+  getStorage(storageCustom).setItem(STORAGE_KEY_PIN, JSON.stringify(atualizado));
+  return atualizado;
 }
 
 export async function desativarSenha(
@@ -291,7 +370,233 @@ export async function desativarSenha(
 
   const storage = getStorage(storageCustom);
   storage.removeItem(STORAGE_KEY_PIN);
+  storage.removeItem(STORAGE_KEY_RECUPERACAO);
   limparTentativas(storageCustom);
+}
+
+// ==========================================
+// RECUPERAÇÃO DE SENHA POR E-MAIL
+// ==========================================
+
+function obterEndpointRecuperacao(endpointOverride?: string): string {
+  if (typeof endpointOverride === 'string') {
+    return endpointOverride.trim();
+  }
+  try {
+    const envVal = (import.meta as any)?.env?.VITE_RECOVERY_EMAIL_ENDPOINT;
+    return typeof envVal === 'string' ? envVal.trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function isServicoEmailRecuperacaoConfigurado(endpointOverride?: string): boolean {
+  return Boolean(obterEndpointRecuperacao(endpointOverride));
+}
+
+export type MotivoErroSolicitacaoCodigo =
+  | 'sem_email'
+  | 'nao_configurado'
+  | 'falha_envio';
+
+export interface ResultadoSolicitacaoCodigo {
+  ok: boolean;
+  motivo?: MotivoErroSolicitacaoCodigo;
+  emailMascarado?: string;
+  mensagem: string;
+}
+
+export async function solicitarCodigoRecuperacao(opcoes?: {
+  storage?: StorageLike;
+  endpoint?: string;
+  fetchFn?: typeof fetch;
+  agoraMs?: number;
+}): Promise<ResultadoSolicitacaoCodigo> {
+  const storage = getStorage(opcoes?.storage);
+  const config = obterConfigSenha(storage);
+  if (!config?.emailRecuperacao || !validarFormatoEmail(config.emailRecuperacao)) {
+    return {
+      ok: false,
+      motivo: 'sem_email',
+      mensagem:
+        'Nenhum e-mail de recuperação foi cadastrado para esta senha. Seus dados continuam salvos.',
+    };
+  }
+
+  const endpoint = obterEndpointRecuperacao(opcoes?.endpoint);
+  if (!endpoint) {
+    try {
+      storage.removeItem(STORAGE_KEY_RECUPERACAO);
+    } catch {}
+    return {
+      ok: false,
+      motivo: 'nao_configurado',
+      mensagem:
+        'O envio de e-mail ainda não está configurado neste aplicativo. Peça ao responsável para configurar o serviço de e-mail de recuperação.',
+    };
+  }
+
+  const fetchImpl = opcoes?.fetchFn || globalThis.fetch;
+  if (typeof fetchImpl !== 'function') {
+    return {
+      ok: false,
+      motivo: 'falha_envio',
+      mensagem:
+        'Não foi possível enviar o código agora. Verifique sua conexão e tente novamente.',
+    };
+  }
+
+  const agoraMs = opcoes?.agoraMs ?? Date.now();
+  const codigo = gerarCodigo6Digitos();
+  const salt = gerarSaltAleatoria();
+  const hash = await derivarHashCodigo(codigo, salt);
+
+  const estado: EstadoCodigoRecuperacao = {
+    saltBase64: bytesParaBase64(salt),
+    hashBase64: bytesParaBase64(hash),
+    expiraEmMs: agoraMs + CODIGO_RECUPERACAO_VALIDADE_MS,
+    tentativas: 0,
+  };
+
+  try {
+    const resp = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: config.emailRecuperacao,
+        codigo,
+        app: 'Em Dia',
+        expiraEmMinutos: Math.round(CODIGO_RECUPERACAO_VALIDADE_MS / 60_000),
+      }),
+    });
+
+    if (!resp.ok) {
+      throw new Error(`HTTP ${resp.status}`);
+    }
+
+    storage.setItem(STORAGE_KEY_RECUPERACAO, JSON.stringify(estado));
+    const emailMascarado = mascararEmail(config.emailRecuperacao);
+    return {
+      ok: true,
+      emailMascarado,
+      mensagem: `Enviamos um código de 6 números para ${emailMascarado}.`,
+    };
+  } catch {
+    try {
+      storage.removeItem(STORAGE_KEY_RECUPERACAO);
+    } catch {}
+    return {
+      ok: false,
+      motivo: 'falha_envio',
+      mensagem:
+        'Não foi possível enviar o código para o seu e-mail agora. Tente novamente mais tarde.',
+    };
+  }
+}
+
+export interface ResultadoRedefinicaoSenha {
+  ok: boolean;
+  mensagem: string;
+}
+
+export async function redefinirSenhaComCodigo(
+  codigoDigitado: string,
+  novaSenha: string,
+  opcoes?: {
+    storage?: StorageLike;
+    agoraMs?: number;
+  }
+): Promise<ResultadoRedefinicaoSenha> {
+  const storage = getStorage(opcoes?.storage);
+  const config = obterConfigSenha(storage);
+  if (!config) {
+    return { ok: false, mensagem: 'Nenhuma senha está ativa no momento.' };
+  }
+
+  const codigoLimpo = codigoDigitado.replace(/\D/g, '');
+  if (!/^\d{6}$/.test(codigoLimpo)) {
+    return { ok: false, mensagem: 'Digite o código de 6 números enviado para o seu e-mail.' };
+  }
+
+  if (!validarFormatoSenha(novaSenha)) {
+    return { ok: false, mensagem: 'A nova senha deve ter entre 4 e 6 números.' };
+  }
+
+  let estado: EstadoCodigoRecuperacao | null = null;
+  try {
+    const raw = storage.getItem(STORAGE_KEY_RECUPERACAO);
+    if (raw) {
+      estado = JSON.parse(raw) as EstadoCodigoRecuperacao;
+    }
+  } catch {
+    estado = null;
+  }
+
+  if (
+    !estado ||
+    typeof estado.saltBase64 !== 'string' ||
+    typeof estado.hashBase64 !== 'string' ||
+    typeof estado.expiraEmMs !== 'number'
+  ) {
+    return {
+      ok: false,
+      mensagem: 'Peça um novo código de recuperação para continuar.',
+    };
+  }
+
+  const agoraMs = opcoes?.agoraMs ?? Date.now();
+  if (agoraMs > estado.expiraEmMs) {
+    storage.removeItem(STORAGE_KEY_RECUPERACAO);
+    return {
+      ok: false,
+      mensagem: 'Este código venceu. Peça um novo código para continuar.',
+    };
+  }
+
+  const tentativasAtuais = typeof estado.tentativas === 'number' ? estado.tentativas : 0;
+  if (tentativasAtuais >= MAX_TENTATIVAS_CODIGO) {
+    storage.removeItem(STORAGE_KEY_RECUPERACAO);
+    return {
+      ok: false,
+      mensagem: 'Muitas tentativas incorretas. Peça um novo código.',
+    };
+  }
+
+  const salt = base64ParaBytes(estado.saltBase64);
+  const hashEsperado = base64ParaBytes(estado.hashBase64);
+  const hashInformado = await derivarHashCodigo(codigoLimpo, salt);
+
+  if (!compararTempoConstante(hashInformado, hashEsperado)) {
+    const proximas = tentativasAtuais + 1;
+    if (proximas >= MAX_TENTATIVAS_CODIGO) {
+      storage.removeItem(STORAGE_KEY_RECUPERACAO);
+      return {
+        ok: false,
+        mensagem: 'Muitas tentativas incorretas. Peça um novo código.',
+      };
+    }
+    storage.setItem(
+      STORAGE_KEY_RECUPERACAO,
+      JSON.stringify({ ...estado, tentativas: proximas } satisfies EstadoCodigoRecuperacao)
+    );
+    return {
+      ok: false,
+      mensagem: 'Código incorreto. Nenhum dado foi alterado.',
+    };
+  }
+
+  await ativarSenha(novaSenha, {
+    biometriaAtiva: config.biometriaAtiva,
+    emailRecuperacao: config.emailRecuperacao,
+    storage,
+  });
+  storage.removeItem(STORAGE_KEY_RECUPERACAO);
+  limparTentativas(storage);
+
+  return {
+    ok: true,
+    mensagem: 'Senha redefinida com sucesso.',
+  };
 }
 
 export function definirBiometriaAtiva(
