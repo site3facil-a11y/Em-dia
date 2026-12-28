@@ -12,8 +12,9 @@ const STORAGE_KEY_TENTATIVAS = 'em_dia_pin_tentativas_v1';
 const PBKDF2_ITERATIONS = 100_000;
 const MAX_TENTATIVAS_ANTES_PAUSA = 5;
 const PAUSA_BASE_MS = 15_000;
-export const CODIGO_RECUPERACAO_VALIDADE_MS = 15 * 60 * 1000; // 15 minutos
+export const CODIGO_RECUPERACAO_VALIDADE_MS = 10 * 60 * 1000; // 10 minutos
 export const MAX_TENTATIVAS_CODIGO = 5;
+export const URL_SERVICO_RECUPERACAO_SENHA = 'https://www.3facil.com/api/em-dia/recuperacao-senha';
 
 export interface ConfigSenhaAcesso {
   version: 1;
@@ -378,25 +379,9 @@ export async function desativarSenha(
 // RECUPERAÇÃO DE SENHA POR E-MAIL
 // ==========================================
 
-function obterEndpointRecuperacao(endpointOverride?: string): string {
-  if (typeof endpointOverride === 'string') {
-    return endpointOverride.trim();
-  }
-  try {
-    const envVal = (import.meta as any)?.env?.VITE_RECOVERY_EMAIL_ENDPOINT;
-    return typeof envVal === 'string' ? envVal.trim() : '';
-  } catch {
-    return '';
-  }
-}
-
-export function isServicoEmailRecuperacaoConfigurado(endpointOverride?: string): boolean {
-  return Boolean(obterEndpointRecuperacao(endpointOverride));
-}
-
 export type MotivoErroSolicitacaoCodigo =
   | 'sem_email'
-  | 'nao_configurado'
+  | 'limite_atingido'
   | 'falha_envio';
 
 export interface ResultadoSolicitacaoCodigo {
@@ -423,26 +408,14 @@ export async function solicitarCodigoRecuperacao(opcoes?: {
     };
   }
 
-  const endpoint = obterEndpointRecuperacao(opcoes?.endpoint);
-  if (!endpoint) {
-    try {
-      storage.removeItem(STORAGE_KEY_RECUPERACAO);
-    } catch {}
-    return {
-      ok: false,
-      motivo: 'nao_configurado',
-      mensagem:
-        'O envio de e-mail ainda não está configurado neste aplicativo. Peça ao responsável para configurar o serviço de e-mail de recuperação.',
-    };
-  }
-
+  const endpoint = (opcoes?.endpoint || URL_SERVICO_RECUPERACAO_SENHA).trim();
   const fetchImpl = opcoes?.fetchFn || globalThis.fetch;
   if (typeof fetchImpl !== 'function') {
     return {
       ok: false,
       motivo: 'falha_envio',
       mensagem:
-        'Não foi possível enviar o código agora. Verifique sua conexão e tente novamente.',
+        'Não foi possível enviar o código agora. Verifique sua internet e tente novamente.',
     };
   }
 
@@ -470,8 +443,28 @@ export async function solicitarCodigoRecuperacao(opcoes?: {
       }),
     });
 
+    if (resp.status === 429) {
+      try {
+        storage.removeItem(STORAGE_KEY_RECUPERACAO);
+      } catch {}
+      return {
+        ok: false,
+        motivo: 'limite_atingido',
+        mensagem:
+          'Você pediu vários códigos em pouco tempo. Aguarde alguns minutos e tente novamente.',
+      };
+    }
+
     if (!resp.ok) {
-      throw new Error(`HTTP ${resp.status}`);
+      try {
+        storage.removeItem(STORAGE_KEY_RECUPERACAO);
+      } catch {}
+      return {
+        ok: false,
+        motivo: 'falha_envio',
+        mensagem:
+          'Não foi possível enviar o código agora. Tente novamente em alguns minutos.',
+      };
     }
 
     storage.setItem(STORAGE_KEY_RECUPERACAO, JSON.stringify(estado));
@@ -479,7 +472,7 @@ export async function solicitarCodigoRecuperacao(opcoes?: {
     return {
       ok: true,
       emailMascarado,
-      mensagem: `Enviamos um código de 6 números para ${emailMascarado}.`,
+      mensagem: `Enviamos um código de 6 números para ${emailMascarado}. Ele vale por 10 minutos.`,
     };
   } catch {
     try {
@@ -489,7 +482,7 @@ export async function solicitarCodigoRecuperacao(opcoes?: {
       ok: false,
       motivo: 'falha_envio',
       mensagem:
-        'Não foi possível enviar o código para o seu e-mail agora. Tente novamente mais tarde.',
+        'Não foi possível enviar o código agora. Verifique sua internet e tente novamente.',
     };
   }
 }

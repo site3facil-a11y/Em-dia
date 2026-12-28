@@ -20,7 +20,6 @@ import {
   mascararEmail,
   definirBiometriaAtiva,
   verificarBiometriaDisponivel,
-  isServicoEmailRecuperacaoConfigurado,
 } from '../utils/senhaAcesso';
 import { ModalBase, ModalBotoesRodape } from './ModalBase';
 
@@ -42,8 +41,6 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
   const [erroModal, setErroModal] = useState<string | null>(null);
   const [salvando, setSalvando] = useState(false);
   const [msgSucesso, setMsgSucesso] = useState<string | null>(null);
-
-  const servicoEmailConfigurado = isServicoEmailRecuperacaoConfigurado();
 
   useEffect(() => {
     let ativo = true;
@@ -343,12 +340,7 @@ export const CardSenhaAcesso: React.FC<CardSenhaAcessoProps> = ({ onBloquearAgor
           <div className="p-3 rounded-xl bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800 text-blue-900 dark:text-blue-200 text-xs flex items-start gap-2 leading-relaxed">
             <AlertTriangle className="w-4 h-4 text-blue-600 dark:text-blue-400 flex-shrink-0 mt-0.5" />
             <span>
-              Cadastre um e-mail abaixo para poder recuperar sua senha com um código de 6 números se esquecer. Suas contas e receitas não são apagadas.
-              {!servicoEmailConfigurado && (
-                <span className="block mt-1 text-blue-800/80 dark:text-blue-300/80">
-                  O envio automático de e-mail depende de configuração do serviço de e-mail do aplicativo.
-                </span>
-              )}
+              Cadastre um e-mail abaixo para poder recuperar sua senha com um código de 6 números se esquecer. O código vale por 10 minutos e suas contas e receitas não são apagadas.
             </span>
           </div>
         )}
