@@ -1,0 +1,116 @@
+{
+  "files": {
+    "assets/aistudio/WhatsApp_Image_2026-11-03_at_15.45.58_56ad5755.jpeg": {
+      "sha256": "56ad5755dce35834708b67f1d5f07af6053f4d3ee1a6698b65e16c3d7c3e59b5",
+      "size": 90223
+    },
+    "assets/aistudio/WhatsApp_Image_2026-11-03_at_16.11.15_325f2847.jpeg": {
+      "sha256": "325f28477ec1afab043cda4bc5baf6b88f25f3133ce40684d07688b25f4f061a",
+      "size": 92315
+    },
+    "assets/aistudio/image_47f15ae2.png": {
+      "sha256": "47f15ae2a378ff68c5642fcc06e1c198912c73d918dbfce000f3f82eda527d96",
+      "size": 1224159
+    },
+    "assets/aistudio/image_670615b9.png": {
+      "sha256": "670615b9ae0dccc01a904ea3fdb9d6d9d1b294b10852bbb4c4547f2e56671c7a",
+      "size": 391413
+    },
+    "assets/aistudio/image_681dac9a.png": {
+      "sha256": "681dac9a95143f3841d94fb8f3a4a75ef673bb5f2ec1375c7d462ba9304ddeb9",
+      "size": 356321
+    },
+    "assets/aistudio/image_7294c204.png": {
+      "sha256": "7294c204b2fe157aa270e8f4fe160d0bb2b77b5c931ad1a5ccf9cd91de406ef7",
+      "size": 899778
+    },
+    "assets/aistudio/image_808fdcf8.png": {
+      "sha256": "808fdcf888280ac3427fec5e22c7ff084e792ba99f20dc32c0dfae08b94e7174",
+      "size": 459358
+    },
+    "assets/aistudio/image_8132a1c4.png": {
+      "sha256": "8132a1c43c6f7b59c974a42d23866a864bfaa809ad6f37cd57295f19522253a3",
+      "size": 341143
+    },
+    "assets/aistudio/image_a0b6d940.png": {
+      "sha256": "a0b6d940408d59210db9467ad65dc389be81850b59df1715c40e6dcbac92e1b2",
+      "size": 371226
+    },
+    "assets/aistudio/image_a709c7f8.png": {
+      "sha256": "a709c7f8496c349377a2bdabe0fdd7e0815200d4e35a17e0bc1b104fd74ae016",
+      "size": 281180
+    },
+    "assets/aistudio/image_be815565.png": {
+      "sha256": "be8155655c5b78bf68b7a66b26f838f9107367c8f3bca9fdaa23309066d2e64c",
+      "size": 394183
+    },
+    "assets/aistudio/image_dd22e7a0.png": {
+      "sha256": "dd22e7a08dc8aae189e3f798d04652ff381d7f37c6c64b68440cf80bb6dfda71",
+      "size": 257288
+    },
+    "assets/aistudio/image_f333b5df.png": {
+      "sha256": "f333b5df5cd497b0c68403cb92a06930c04ad8fb2b54b5fc8945f506afc7dbef",
+      "size": 270388
+    },
+    "assets/aistudio/image_f9d7bd5f.png": {
+      "sha256": "f9d7bd5f9425fd5d3a3fd7bbb8b85c77b328f8a3ea49e17b8048e99608eab2ef",
+      "size": 969267
+    },
+    "assets/index-CUjMqTuI.css": {
+      "sha256": "82aa29db6844e3771f42eaaf50a91c80cd51f2c32d8c9111162e8c1fab4f709d",
+      "size": 118653
+    },
+    "assets/index-CmwZ3NwD.js": {
+      "sha256": "5d3a22c44dc35efcd6a52cdf6f57e13cc5333b0104bbc743eb5b760bd5e428e8",
+      "size": 898576
+    },
+    "assets/sql-wasm-Bu87Kycj.wasm": {
+      "sha256": "6918fd54c1192011b85af0365a819411285bb5579b9ae6a7308778a1750a2765",
+      "size": 688280
+    },
+    "assets/web-BWR3fAQj.js": {
+      "sha256": "15475cc21fc3e1df0c72cea0075d5b50f655603738c9c86e86e7aa32a4a2ec6f",
+      "size": 5085
+    },
+    "assets/web-DaPIjalV.js": {
+      "sha256": "bb719f9ef21386e66370080791359c11eaa445f4df5ff8db18df12104b7e45e2",
+      "size": 4438
+    },
+    "assets/web-DdaBef_N.js": {
+      "sha256": "19f56ac3a3cdfbfd244f0067a06421af2a8a305f64069927ee646e43afb084ab",
+      "size": 123
+    },
+    "assets/web-DsQZWc8Z.js": {
+      "sha256": "92ab4db767eeab53f415510f32ed8afe1e9e874784f86d7374deed0c7e10ece9",
+      "size": 844
+    },
+    "assets/web-MSrAzDpN.js": {
+      "sha256": "185a3f084542163c2b95aa5d7be5bda0dbf98126f83fd671fb270796cb994fb5",
+      "size": 8427
+    },
+    "assets/web-R26dbJrK.js": {
+      "sha256": "ef5861ec490f5a2ca9070711de45527ae7bf333eab514584eb62ef7f39c401db",
+      "size": 365
+    },
+    "cordova.js": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "cordova_plugins.js": {
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "size": 0
+    },
+    "icon.svg": {
+      "sha256": "3f8baf62a56b3adf94ac81b12bd1121780ab303e97da5132a6eb4c8d6a0e0312",
+      "size": 2277
+    },
+    "index.html": {
+      "sha256": "c5d9a6d3703e5a8fafd33e24c7aa779df090a02fbf91e9156c5952e9173fed3a",
+      "size": 1791
+    },
+    "sql-wasm.wasm": {
+      "sha256": "38c14f6e379210bc942bdc4ebca44e7bfdb4318ecc1c72ca666a28fdce96670a",
+      "size": 658410
+    }
+  }
+}

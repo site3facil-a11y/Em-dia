@@ -43,6 +43,7 @@ import { formatarMoeda, getHojeString } from '../utils/formatters';
 import { ModalAtualizacao, ReleaseInfo } from './ModalAtualizacao';
 import { ModalBase } from './ModalBase';
 import { CardSenhaAcesso } from './CardSenhaAcesso';
+import { CardCopiaSeguranca } from './CardCopiaSeguranca';
 import { compararVersoes } from '../utils/versao';
 import {
   obterContasComLembrete,
@@ -82,15 +83,18 @@ interface ConfiguracoesViewProps {
   onAtualizacaoEncontrada?: (res: ResultadoChecagemAtualizacao) => void;
   onAdiarAtualizacao?: (versao: string) => void;
   onBloquearAgora?: () => void;
+  onCopiaRealizada?: () => void;
 }
 
 export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
+  setDarkMode,
   onDadosModificados,
   onCriarPorquinho,
   onAbrirLembretesHoje,
   onAtualizacaoEncontrada,
   onAdiarAtualizacao,
   onBloquearAgora,
+  onCopiaRealizada,
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [logo3facilDisponivel, setLogo3facilDisponivel] = useState(true);
@@ -581,6 +585,13 @@ export const ConfiguracoesView: React.FC<ConfiguracoesViewProps> = ({
 
       {/* Senha de Acesso (PIN local e biometria opcional) */}
       <CardSenhaAcesso onBloquearAgora={onBloquearAgora} />
+
+      {/* Cópia de segurança simples (arquivo único com data, sem incluir a senha) */}
+      <CardCopiaSeguranca
+        onDadosModificados={onDadosModificados}
+        setDarkMode={setDarkMode}
+        onCopiaRealizada={onCopiaRealizada}
+      />
 
       {/* Card Porquinho de Economias (Metas Parceladas) */}
       <div className="bg-gradient-to-br from-emerald-950 via-slate-900 to-teal-950 p-5 rounded-3xl border border-emerald-800/40 text-white shadow-lg space-y-3">

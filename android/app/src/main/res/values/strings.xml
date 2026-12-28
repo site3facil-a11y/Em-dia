@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Em Dia</string>
+    <string name="title_activity_main">Em Dia</string>
+    <string name="package_name">com.emdia.app</string>
+    <string name="custom_url_scheme">com.emdia.app</string>
+</resources>

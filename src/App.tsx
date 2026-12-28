@@ -15,13 +15,17 @@ import { ModalNovaConta } from './components/ModalNovaConta';
 import { ModalCriarPorquinho } from './components/ModalCriarPorquinho';
 import { BannerAtualizacaoDiscreta } from './components/BannerAtualizacaoDiscreta';
 import { ModalAtualizacao, ReleaseInfo } from './components/ModalAtualizacao';
-import { CheckCircle2, X } from 'lucide-react';
+import { CheckCircle2, Shield, X } from 'lucide-react';
 import {
   checarAtualizacaoAuto,
   adiarAvisoAtualizacao,
   consumirConfirmacaoAtualizacao,
   ResultadoChecagemAtualizacao,
 } from './utils/autoUpdater';
+import {
+  deveMostrarLembreteCopia,
+  marcarLembreteCopiaVisto,
+} from './utils/copiaSeguranca';
 import { ModalPagarParcela } from './components/ModalPagarParcela';
 import { ModalEditarConta } from './components/ModalEditarConta';
 import { ModalEditarParcela } from './components/ModalEditarParcela';
@@ -161,6 +165,8 @@ export default function App() {
   const [releaseAtualizacao, setReleaseAtualizacao] = useState<ReleaseInfo | null>(null);
   const [versaoAtualizadaConfirmada, setVersaoAtualizadaConfirmada] = useState<string | null>(null);
   const confirmacaoAtualizacaoChecadaRef = React.useRef(false);
+  const [lembreteCopiaVisivel, setLembreteCopiaVisivel] = useState(false);
+  const lembreteCopiaChecadoRef = React.useRef(false);
 
   const carregarParcelamentos = useCallback(async () => {
     try {
@@ -240,6 +246,16 @@ export default function App() {
     const versaoConfirmada = consumirConfirmacaoAtualizacao(__APP_VERSION__);
     if (versaoConfirmada) {
       setVersaoAtualizadaConfirmada(versaoConfirmada);
+    }
+  }, [splashConcluida, bloqueadoPorSenha]);
+
+  // Lembrete discreto de cópia de segurança (no máximo uma vez por mês)
+  useEffect(() => {
+    if (!splashConcluida || bloqueadoPorSenha || lembreteCopiaChecadoRef.current) return;
+    lembreteCopiaChecadoRef.current = true;
+    if (deveMostrarLembreteCopia()) {
+      setLembreteCopiaVisivel(true);
+      marcarLembreteCopiaVisto();
     }
   }, [splashConcluida, bloqueadoPorSenha]);
 
@@ -632,6 +648,39 @@ export default function App() {
                   }}
                 />
               )}
+              {lembreteCopiaVisivel && !avisoAtualizacao && !versaoAtualizadaConfirmada && (
+                <div
+                  data-testid="lembrete-copia-mensal"
+                  className="mb-3 px-3.5 py-2.5 rounded-2xl bg-slate-100/90 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <Shield className="w-4 h-4 text-slate-500 dark:text-slate-400 flex-shrink-0" />
+                    <p className="text-[11px] font-medium leading-snug">
+                      Que tal fazer uma cópia de segurança?
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLembreteCopiaVisivel(false);
+                        setAbaAtiva('ajustes');
+                      }}
+                      className="px-2.5 py-1 rounded-lg bg-slate-800 dark:bg-slate-700 hover:bg-slate-900 dark:hover:bg-slate-600 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                    >
+                      Fazer cópia
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setLembreteCopiaVisivel(false)}
+                      aria-label="Fechar lembrete de cópia"
+                      className="p-1 rounded-lg text-slate-400 hover:bg-slate-200/70 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
               <ListaMinhasDespesas
                 parcelas={parcelas}
                 receitas={receitas}
@@ -732,6 +781,9 @@ export default function App() {
                   if (isSenhaAtiva()) {
                     setBloqueadoPorSenha(true);
                   }
+                }}
+                onCopiaRealizada={() => {
+                  setLembreteCopiaVisivel(false);
                 }}
               />
             </div>
