@@ -166,6 +166,7 @@ export default function App() {
   const [releaseAtualizacao, setReleaseAtualizacao] = useState<ReleaseInfo | null>(null);
   const [versaoAtualizadaConfirmada, setVersaoAtualizadaConfirmada] = useState<string | null>(null);
   const confirmacaoAtualizacaoChecadaRef = React.useRef(false);
+  const checagemAutoExecutadaRef = React.useRef(false);
   const [lembreteCopiaVisivel, setLembreteCopiaVisivel] = useState(false);
   const lembreteCopiaChecadoRef = React.useRef(false);
 
@@ -248,6 +249,33 @@ export default function App() {
     if (versaoConfirmada) {
       setVersaoAtualizadaConfirmada(versaoConfirmada);
     }
+  }, [splashConcluida, bloqueadoPorSenha]);
+
+  // Checagem automática e não-bloqueante de atualizações ao abrir o aplicativo
+  useEffect(() => {
+    if (!splashConcluida || bloqueadoPorSenha || checagemAutoExecutadaRef.current) return;
+
+    let cancelado = false;
+    const timer = setTimeout(async () => {
+      checagemAutoExecutadaRef.current = true;
+      try {
+        const resAtualizacao = await checarAtualizacaoAuto({
+          versaoAtual: __APP_VERSION__,
+          nativeBuildAtual: __NATIVE_BUILD__,
+        });
+        if (!cancelado && resAtualizacao && resAtualizacao.temAtualizacao) {
+          setAvisoAtualizacao(resAtualizacao);
+          setReleaseAtualizacao(resAtualizacao.release);
+        }
+      } catch (errAtualizacao) {
+        console.warn('Checagem automática de atualização ignorada silenciosamente:', errAtualizacao);
+      }
+    }, 300);
+
+    return () => {
+      cancelado = true;
+      clearTimeout(timer);
+    };
   }, [splashConcluida, bloqueadoPorSenha]);
 
   // Lembrete discreto de cópia de segurança (no máximo uma vez por mês)
@@ -366,20 +394,6 @@ export default function App() {
         }
       } catch (err) {
         console.error('Erro em segundo plano ao listar parcelas para lembretes:', err);
-      }
-
-      // 5. Checagem automática de atualizações (não-bloqueante, após splash e banco)
-      try {
-        const resAtualizacao = await checarAtualizacaoAuto({
-          versaoAtual: __APP_VERSION__,
-          nativeBuildAtual: __NATIVE_BUILD__,
-        });
-        if (resAtualizacao && resAtualizacao.temAtualizacao) {
-          setAvisoAtualizacao(resAtualizacao);
-          setReleaseAtualizacao(resAtualizacao.release);
-        }
-      } catch (errAtualizacao) {
-        console.warn('Checagem automática de atualização ignorada silenciosamente:', errAtualizacao);
       }
     }, 600);
 

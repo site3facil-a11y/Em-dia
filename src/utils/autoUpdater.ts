@@ -82,7 +82,7 @@ export function foiAdiadoRecentemente(
 }
 
 /**
- * Remove a trava de 6 horas para permitir uma nova checagem imediata.
+ * Remove a trava de 24 horas para permitir uma nova checagem imediata.
  */
 export function limparIntervaloChecagem(storage?: StorageSimples): void {
   const store = storage || (typeof localStorage !== 'undefined' ? localStorage : undefined);
@@ -130,6 +130,7 @@ export function consumirConfirmacaoAtualizacao(
 
     if (bateuMarcada || subiuVersao) {
       store.setItem('versao_instalada_anterior', versaoLimpa);
+      store.setItem('ultima_checagem_atualizacao_auto', '0');
       store.setItem(STORAGE_KEY_VERSAO_CONFIRMADA, '');
       return versaoLimpa;
     }
@@ -174,7 +175,7 @@ export interface ChecarAtualizacaoParams {
  * 1. Não-bloqueante (executa em background).
  * 2. Sem internet (navigator.onLine === false), pula na hora sem erro.
  * 3. Se online, faz fetch com AbortController de 4s. Erro/timeout é ignorado silenciosamente.
- * 4. Respeita intervalo de 6h (salva hora em localStorage).
+ * 4. Respeita intervalo de 24h (salva hora em localStorage).
  * 5. Se a última tentativa de atualização falhou (init_falhas > 0 ou versao_falha), não exibe para essa mesma versão.
  * 6. Se o nativeBuild for maior, sinaliza exigeNovoApk = true (sem oferecer download).
  */
@@ -182,7 +183,7 @@ export async function checarAtualizacaoAuto(
   params: ChecarAtualizacaoParams = {}
 ): Promise<ResultadoChecagemAtualizacao | null> {
   const {
-    versaoAtual = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.42',
+    versaoAtual = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.43',
     nativeBuildAtual = typeof __NATIVE_BUILD__ === 'number' ? __NATIVE_BUILD__ : 3,
     ignorarIntervalo = false,
     fetchFn = typeof fetch !== 'undefined' ? fetch : undefined,
@@ -201,9 +202,14 @@ export async function checarAtualizacaoAuto(
     return null;
   }
 
-  // 2. Frequência: só consulta novamente após 24 horas (reseta se a versão instalada anterior for diferente)
+  // 2. Frequência: só consulta novamente após 24 horas (reseta se a versão instalada mudou desde a última checagem)
   const versaoAnterior = storage.getItem('versao_instalada_anterior');
-  if (versaoAnterior && versaoAnterior !== versaoAtual) {
+  const versaoUltimaChecagem = storage.getItem('versao_ultima_checagem_auto');
+  const mudouVersaoInstalada =
+    (versaoAnterior && versaoAnterior !== versaoAtual) ||
+    (versaoUltimaChecagem && versaoUltimaChecagem !== versaoAtual);
+
+  if (mudouVersaoInstalada) {
     storage.setItem('versao_instalada_anterior', versaoAtual);
     storage.setItem('ultima_checagem_atualizacao_auto', '0');
   } else if (!versaoAnterior) {
@@ -211,8 +217,11 @@ export async function checarAtualizacaoAuto(
   }
 
   if (!ignorarIntervalo) {
-    const ultimaChecagem = parseInt(storage.getItem('ultima_checagem_atualizacao_auto') || '0', 10);
-    if (agora - ultimaChecagem < INTERVALO_CHECAGEM_AUTO_MS) {
+    const rawUltima = storage.getItem('ultima_checagem_atualizacao_auto');
+    const ultimaChecagem = rawUltima ? Number(rawUltima) : 0;
+    const ultimaValida =
+      Number.isFinite(ultimaChecagem) && ultimaChecagem > 0 && ultimaChecagem <= agora;
+    if (ultimaValida && agora - ultimaChecagem < INTERVALO_CHECAGEM_AUTO_MS) {
       return null;
     }
   }
@@ -230,7 +239,10 @@ export async function checarAtualizacaoAuto(
 
   try {
     const url = `${URL_VERSION_JSON}?t=${agora}`;
-    const res = await fetchFn(url, { signal: controller ? controller.signal : undefined });
+    const res = await fetchFn(url, {
+      signal: controller ? controller.signal : undefined,
+      cache: 'no-store',
+    });
     if (timeoutId) clearTimeout(timeoutId);
 
     if (!res || !res.ok) {
@@ -244,8 +256,9 @@ export async function checarAtualizacaoAuto(
       return null;
     }
 
-    // Grava timestamp da última checagem bem-sucedida
+    // Grava timestamp e versão da última checagem bem-sucedida
     storage.setItem('ultima_checagem_atualizacao_auto', String(agora));
+    storage.setItem('versao_ultima_checagem_auto', versaoAtual);
 
     const novaVersao = String(data.version);
     const comparacao = compararVersoes(novaVersao, versaoAtual);

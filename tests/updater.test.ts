@@ -190,6 +190,95 @@ describe('compararVersoes e validação de releases', () => {
       expect(storage25h.getItem('ultima_checagem_atualizacao_auto')).toBe(String(agora));
     });
 
+    it('deve consultar na primeira abertura, gerar aviso quando houver versão maior e não checar de novo dentro de 24h', async () => {
+      const agora = 1700000000000;
+      let chamadasFetch = 0;
+      const mockFetch = async () => {
+        chamadasFetch++;
+        return {
+          ok: true,
+          json: async () => ({ version: '10.0.44', url: 'https://example.com/dist.zip' }),
+        } as any;
+      };
+
+      // Primeira abertura (sem registro anterior de ultima_checagem_atualizacao_auto)
+      const storage = criarMockStorage();
+      const primeira = await checarAtualizacaoAuto({
+        versaoAtual: '10.0.43',
+        storage,
+        fetchFn: mockFetch,
+        agora,
+      });
+      expect(chamadasFetch).toBe(1);
+      expect(primeira).not.toBeNull();
+      expect(primeira?.temAtualizacao).toBe(true);
+      expect(primeira?.versao).toBe('10.0.44');
+
+      // Reabertura 4 horas depois (dentro de 24h: não consulta novamente)
+      const segunda = await checarAtualizacaoAuto({
+        versaoAtual: '10.0.43',
+        storage,
+        fetchFn: mockFetch,
+        agora: agora + 4 * 60 * 60 * 1000,
+      });
+      expect(chamadasFetch).toBe(1);
+      expect(segunda).toBeNull();
+    });
+
+    it('não deve ficar presa em registro antigo após atualização de versão nem em timestamp inválido ou futuro', async () => {
+      const agora = 1700000000000;
+      let chamadasFetch = 0;
+      const mockFetch = async () => {
+        chamadasFetch++;
+        return {
+          ok: true,
+          json: async () => ({ version: '10.0.44', url: 'https://example.com/dist.zip' }),
+        } as any;
+      };
+
+      // Caso 1: App acabou de atualizar para 10.0.43 (consumirConfirmacaoAtualizacao rodou antes na abertura)
+      const storagePosUpdate = criarMockStorage({
+        versao_instalada_anterior: '10.0.42',
+        ultima_checagem_atualizacao_auto: String(agora - 60 * 1000),
+      });
+      expect(consumirConfirmacaoAtualizacao('10.0.43', storagePosUpdate)).toBe('10.0.43');
+      expect(storagePosUpdate.getItem('ultima_checagem_atualizacao_auto')).toBe('0');
+
+      const resPosUpdate = await checarAtualizacaoAuto({
+        versaoAtual: '10.0.43',
+        storage: storagePosUpdate,
+        fetchFn: mockFetch,
+        agora,
+      });
+      expect(chamadasFetch).toBe(1);
+      expect(resPosUpdate?.temAtualizacao).toBe(true);
+
+      // Caso 2: Timestamp inválido ou futuro não trava a checagem automática
+      const storageFuturo = criarMockStorage({
+        ultima_checagem_atualizacao_auto: String(agora + 3600 * 1000),
+      });
+      const resFuturo = await checarAtualizacaoAuto({
+        versaoAtual: '10.0.43',
+        storage: storageFuturo,
+        fetchFn: mockFetch,
+        agora,
+      });
+      expect(chamadasFetch).toBe(2);
+      expect(resFuturo?.temAtualizacao).toBe(true);
+
+      const storageInvalido = criarMockStorage({
+        ultima_checagem_atualizacao_auto: 'invalido',
+      });
+      const resInvalido = await checarAtualizacaoAuto({
+        versaoAtual: '10.0.43',
+        storage: storageInvalido,
+        fetchFn: mockFetch,
+        agora,
+      });
+      expect(chamadasFetch).toBe(3);
+      expect(resInvalido?.temAtualizacao).toBe(true);
+    });
+
     it('deve adiar aviso por 24 horas ao selecionar "Depois"', async () => {
       const agora = 1700000000000;
       const storage = criarMockStorage();
@@ -427,9 +516,10 @@ describe('Experiência de Atualização (aviso, progresso, erro e confirmação)
     expect(config).toContain('onAdiarAtualizacao');
   });
 
-  it('deve integrar confirmação pós-atualização e início automático no App.tsx', () => {
+  it('deve integrar confirmação pós-atualização, checagem automática dedicada e início automático no App.tsx', () => {
     const app = fs.readFileSync(path.resolve(process.cwd(), 'src/App.tsx'), 'utf-8');
     expect(app).toContain('consumirConfirmacaoAtualizacao');
+    expect(app).toContain('checagemAutoExecutadaRef');
     expect(app).toContain('Aplicativo atualizado para');
     expect(app).toContain('iniciarAutomaticamente={iniciarAtualizacaoAuto}');
     expect(app).toContain('adiarAvisoAtualizacao');
