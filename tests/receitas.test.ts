@@ -11,6 +11,7 @@ import {
 } from '../src/db/sqlite';
 import { parseMoedaParaCentavos } from '../src/utils/finance';
 import { calcularProximoVencimento, extrairPartesData } from '../src/utils/dates';
+import { calcularComparacaoProximoMes } from '../src/components/GraficosSimplesView';
 
 async function criarDbSqlJs() {
   const wasmPath = path.resolve(process.cwd(), 'node_modules/sql.js/dist/sql-wasm.wasm');
@@ -352,5 +353,24 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     const pctQueda = (Math.abs(diffQueda) / atual) * 100;
     expect(diffQueda).toBe(-20000);
     expect(pctQueda).toBe(20);
+  });
+
+  it('compara o próximo mês com o mesmo total do mês atual mostrado no gráfico de cinco meses (diferença zero quando iguais)', () => {
+    const evolucaoMensal = [
+      { mesAno: '2026-10', label: 'Out/26', pago: 300000, pendente: 0, total: 300000, gastos: 300000, economias: 0, receitas: 0, tipoMes: 'passado' as const },
+      { mesAno: '2026-11', label: 'Nov/26', pago: 331000, pendente: 0, total: 331000, gastos: 331000, economias: 0, receitas: 0, tipoMes: 'passado' as const },
+      { mesAno: '2026-12', label: 'Dez/26', pago: 200000, pendente: 152600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'atual' as const },
+      { mesAno: '2027-01', label: 'Jan/27', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'futuro' as const },
+      { mesAno: '2027-02', label: 'Fev/27', pago: 0, pendente: 280000, total: 280000, gastos: 280000, economias: 0, receitas: 0, tipoMes: 'futuro' as const },
+    ];
+
+    // Mesmo se totalGastosMes vier maior (ex: R$ 6.836,00 por pagamentos feitos no mês de contas de outro mês),
+    // o cartão Próximo Mês deve usar exatamente R$ 3.526,00 exibido no gráfico de 5 meses para Dezembro
+    const comp = calcularComparacaoProximoMes('2026-12', evolucaoMensal, 683600);
+    expect(comp.proximoMesAno).toBe('2027-01');
+    expect(comp.gastosMesAtual).toBe(352600);
+    expect(comp.gastosProximoMes).toBe(352600);
+    expect(comp.diferencaGastos).toBe(0);
+    expect(comp.percentualGastos).toBe('0');
   });
 });

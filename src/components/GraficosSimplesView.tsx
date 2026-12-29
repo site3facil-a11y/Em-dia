@@ -21,6 +21,39 @@ interface GraficosSimplesViewProps {
   carregando: boolean;
 }
 
+export function calcularComparacaoProximoMes(
+  mesSelecionado: string,
+  evolucaoMensal: DashboardMetrics['evolucaoMensal'],
+  totalGastosMesFallback: number
+) {
+  const [anoRef, mesRefNum] = mesSelecionado.split('-').map(Number);
+  const dtProximo = new Date(anoRef, mesRefNum, 1);
+  const proximoMesAno = `${dtProximo.getFullYear()}-${String(dtProximo.getMonth() + 1).padStart(2, '0')}`;
+
+  const dadosMesAtual = evolucaoMensal.find((m) => m.mesAno === mesSelecionado);
+  const gastosMesAtual = dadosMesAtual ? dadosMesAtual.total : totalGastosMesFallback;
+
+  const dadosProximo = evolucaoMensal.find((m) => m.mesAno === proximoMesAno);
+  const gastosProximoMes = dadosProximo ? dadosProximo.total : 0;
+
+  const diferencaGastos = gastosProximoMes - gastosMesAtual;
+  let percentualGastos = '0';
+  if (gastosMesAtual > 0) {
+    const p = (Math.abs(diferencaGastos) / gastosMesAtual) * 100;
+    percentualGastos = p % 1 === 0 ? p.toFixed(0) : p.toFixed(1).replace('.', ',');
+  } else if (gastosProximoMes > 0) {
+    percentualGastos = '100';
+  }
+
+  return {
+    proximoMesAno,
+    gastosMesAtual,
+    gastosProximoMes,
+    diferencaGastos,
+    percentualGastos,
+  };
+}
+
 export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
   metrics,
   mesSelecionado,
@@ -54,21 +87,14 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
 
   const sobrou = saldoMes >= 0;
 
-  // Comparação do próximo mês com o mês atual
-  const [anoRef, mesRefNum] = mesSelecionado.split('-').map(Number);
-  const dtProximo = new Date(anoRef, mesRefNum, 1);
-  const proximoMesAno = `${dtProximo.getFullYear()}-${String(dtProximo.getMonth() + 1).padStart(2, '0')}`;
-  const dadosProximo = evolucaoMensal.find((m) => m.mesAno === proximoMesAno);
-  const gastosProximoMes = dadosProximo ? dadosProximo.total : 0;
-
-  const diferencaGastos = gastosProximoMes - totalGastosMes;
-  let percentualGastos = '0';
-  if (totalGastosMes > 0) {
-    const p = (Math.abs(diferencaGastos) / totalGastosMes) * 100;
-    percentualGastos = p % 1 === 0 ? p.toFixed(0) : p.toFixed(1).replace('.', ',');
-  } else if (gastosProximoMes > 0) {
-    percentualGastos = '100';
-  }
+  // Comparação do próximo mês com o mês atual (usando o mesmo total do gráfico de 5 meses)
+  const {
+    proximoMesAno,
+    gastosMesAtual,
+    gastosProximoMes,
+    diferencaGastos,
+    percentualGastos,
+  } = calcularComparacaoProximoMes(mesSelecionado, evolucaoMensal, totalGastosMes);
 
   // Cálculos da previsão futura (próximos 2 meses) e histórico (2 meses anteriores)
   const mesesFuturos = evolucaoMensal.filter((m) => m.tipoMes === 'futuro');
@@ -140,7 +166,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
               </span>
             )}
             <span className="text-[11px] text-slate-400 font-normal">
-              em relação a {formatarMesAno(mesSelecionado)} ({formatarMoeda(totalGastosMes)})
+              em relação a {formatarMesAno(mesSelecionado)} ({formatarMoeda(gastosMesAtual)})
             </span>
           </div>
         </div>

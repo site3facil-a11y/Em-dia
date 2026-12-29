@@ -1,7 +1,7 @@
 {
   "name": "react-example",
   "private": true,
-  "version": "10.0.39",
+  "version": "10.0.40",
   "nativeBuild": 3,
   "type": "module",
   "scripts": {
