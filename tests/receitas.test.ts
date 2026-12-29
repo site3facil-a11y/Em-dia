@@ -11,7 +11,10 @@ import {
 } from '../src/db/sqlite';
 import { parseMoedaParaCentavos } from '../src/utils/finance';
 import { calcularProximoVencimento, extrairPartesData } from '../src/utils/dates';
-import { calcularComparacaoProximoMes } from '../src/components/GraficosSimplesView';
+import {
+  calcularComparacaoProximoMes,
+  calcularResumoMesGraficos,
+} from '../src/components/GraficosSimplesView';
 
 async function criarDbSqlJs() {
   const wasmPath = path.resolve(process.cwd(), 'node_modules/sql.js/dist/sql-wasm.wasm');
@@ -210,6 +213,8 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(graficos).toContain('ArrowDown');
     expect(graficos).toContain('text-emerald-600');
     expect(graficos).toContain('text-rose-600');
+    expect(graficos).not.toContain('Total Pago nos 2 Meses Anteriores');
+    expect(graficos).not.toContain('Gastos Futuros');
   });
 
   it('oferece uma vez, todo mês e parcelado em ModalReceita exibindo parcelas apenas quando parcelado', () => {
@@ -372,5 +377,44 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(comp.gastosProximoMes).toBe(352600);
     expect(comp.diferencaGastos).toBe(0);
     expect(comp.percentualGastos).toBe('0');
+  });
+
+  it('usa somente o mês selecionado no resumo Entrou, Saiu e Faltou com a mesma origem do gráfico de cinco meses', () => {
+    const evolucaoMensal = [
+      { mesAno: '2026-10', label: 'Out/26', pago: 331000, pendente: 0, total: 331000, gastos: 331000, economias: 0, receitas: 0, tipoMes: 'passado' as const },
+      { mesAno: '2026-11', label: 'Nov/26', pago: 352600, pendente: 0, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'passado' as const },
+      { mesAno: '2026-12', label: 'Dez/26', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'atual' as const },
+      { mesAno: '2027-01', label: 'Jan/27', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'futuro' as const },
+      { mesAno: '2027-02', label: 'Fev/27', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'futuro' as const },
+    ];
+
+    const resumo = calcularResumoMesGraficos('2026-12', evolucaoMensal, {
+      totalReceitasMes: 0,
+      totalGastosMes: 683600,
+      saldoMes: -683600,
+    });
+
+    expect(resumo).toEqual({
+      entrou: 0,
+      saiu: 352600,
+      saldo: -352600,
+      sobrou: false,
+    });
+
+    // Quando o mês tem receita própria, calcula apenas com base no mês selecionado
+    const evolucaoComReceita = evolucaoMensal.map((m) =>
+      m.mesAno === '2026-12' ? { ...m, receitas: 400000 } : { ...m, receitas: 300000 }
+    );
+    const resumoComReceita = calcularResumoMesGraficos('2026-12', evolucaoComReceita, {
+      totalReceitasMes: 400000,
+      totalGastosMes: 683600,
+      saldoMes: -283600,
+    });
+    expect(resumoComReceita).toEqual({
+      entrou: 400000,
+      saiu: 352600,
+      saldo: 47400,
+      sobrou: true,
+    });
   });
 });

@@ -7,8 +7,6 @@ import {
   Wallet,
   ArrowUp,
   ArrowDown,
-  ArrowUpRight,
-  ArrowDownRight,
 } from 'lucide-react';
 import { DashboardMetrics } from '../types';
 import { formatarMoeda, formatarMesAno } from '../utils/formatters';
@@ -54,6 +52,26 @@ export function calcularComparacaoProximoMes(
   };
 }
 
+export function calcularResumoMesGraficos(
+  mesSelecionado: string,
+  evolucaoMensal: DashboardMetrics['evolucaoMensal'],
+  fallback: { totalReceitasMes: number; totalGastosMes: number; saldoMes: number }
+) {
+  const dadosMesAtual = evolucaoMensal.find((m) => m.mesAno === mesSelecionado);
+  const entrou = dadosMesAtual
+    ? (dadosMesAtual.receitas ?? fallback.totalReceitasMes)
+    : fallback.totalReceitasMes;
+  const saiu = dadosMesAtual ? dadosMesAtual.total : fallback.totalGastosMes;
+  const saldo = dadosMesAtual ? entrou - saiu : fallback.saldoMes;
+
+  return {
+    entrou,
+    saiu,
+    saldo,
+    sobrou: saldo >= 0,
+  };
+}
+
 export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
   metrics,
   mesSelecionado,
@@ -85,7 +103,16 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
     evolucaoMensal,
   } = metrics;
 
-  const sobrou = saldoMes >= 0;
+  const {
+    entrou: entrouResumoMes,
+    saiu: saiuResumoMes,
+    saldo: saldoResumoMes,
+    sobrou,
+  } = calcularResumoMesGraficos(mesSelecionado, evolucaoMensal, {
+    totalReceitasMes,
+    totalGastosMes,
+    saldoMes,
+  });
 
   // Comparação do próximo mês com o mês atual (usando o mesmo total do gráfico de 5 meses)
   const {
@@ -95,13 +122,6 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
     diferencaGastos,
     percentualGastos,
   } = calcularComparacaoProximoMes(mesSelecionado, evolucaoMensal, totalGastosMes);
-
-  // Cálculos da previsão futura (próximos 2 meses) e histórico (2 meses anteriores)
-  const mesesFuturos = evolucaoMensal.filter((m) => m.tipoMes === 'futuro');
-  const totalComprometidoFuturo = mesesFuturos.reduce((acc, m) => acc + m.total, 0);
-
-  const mesesPassados = evolucaoMensal.filter((m) => m.tipoMes === 'passado');
-  const totalGastoPassado = mesesPassados.reduce((acc, m) => acc + m.pago, 0);
 
   return (
     <div className="space-y-4 pb-20">
@@ -221,33 +241,6 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
             onSelecionarMes={(m) => setMesSelecionado(m)}
           />
         </div>
-
-        {/* Resumo Rápido Passado vs Futuro */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-3 border-t border-slate-100 dark:border-slate-800">
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-emerald-100 dark:bg-emerald-950/80 text-emerald-700 dark:text-emerald-300 flex items-center justify-center flex-shrink-0">
-              <ArrowDownRight className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-[11px] text-slate-500 block">Total Pago nos 2 Meses Anteriores</span>
-              <strong className="font-mono text-sm text-slate-900 dark:text-white">
-                {formatarMoeda(totalGastoPassado)}
-              </strong>
-            </div>
-          </div>
-
-          <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex items-center gap-3">
-            <div className="w-8 h-8 rounded-lg bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 flex items-center justify-center flex-shrink-0">
-              <ArrowUpRight className="w-4 h-4" />
-            </div>
-            <div>
-              <span className="text-[11px] text-slate-500 block">Gastos Futuros (Próximos 2 Meses)</span>
-              <strong className="font-mono text-sm text-indigo-700 dark:text-indigo-300">
-                {formatarMoeda(totalComprometidoFuturo)}
-              </strong>
-            </div>
-          </div>
-        </div>
       </div>
 
       {/* RESUMO DISCRETO DO MÊS: ENTROU, SAIU, SOBROU/FALTOU COM DETALHAMENTO DE RECEBIDO E A RECEBER */}
@@ -261,7 +254,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
               Entrou
             </span>
             <strong className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs truncate block">
-              {formatarMoeda(totalReceitasMes)}
+              {formatarMoeda(entrouResumoMes)}
             </strong>
           </div>
 
@@ -272,7 +265,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
               Saiu
             </span>
             <strong className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs truncate block">
-              {formatarMoeda(totalGastosMes)}
+              {formatarMoeda(saiuResumoMes)}
             </strong>
           </div>
 
@@ -289,7 +282,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
                   : 'text-rose-600 dark:text-rose-400'
               }`}
             >
-              {formatarMoeda(Math.abs(saldoMes))}
+              {formatarMoeda(Math.abs(saldoResumoMes))}
             </strong>
           </div>
         </div>
