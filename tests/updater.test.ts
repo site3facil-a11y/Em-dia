@@ -198,14 +198,14 @@ describe('compararVersoes e validação de releases', () => {
         chamadasFetch++;
         return {
           ok: true,
-          json: async () => ({ version: '10.0.46', url: 'https://example.com/dist.zip' }),
+          json: async () => ({ version: '10.0.47', url: 'https://example.com/dist.zip' }),
         } as any;
       };
 
       // Primeira abertura (sem registro anterior de ultima_checagem_atualizacao_auto)
       const storage = criarMockStorage();
       const primeira = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.45',
+        versaoAtual: '10.0.46',
         storage,
         fetchFn: mockFetch,
         agora,
@@ -213,11 +213,11 @@ describe('compararVersoes e validação de releases', () => {
       expect(chamadasFetch).toBe(1);
       expect(primeira).not.toBeNull();
       expect(primeira?.temAtualizacao).toBe(true);
-      expect(primeira?.versao).toBe('10.0.46');
+      expect(primeira?.versao).toBe('10.0.47');
 
       // Reabertura 4 horas depois (dentro de 24h: não consulta novamente)
       const segunda = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.45',
+        versaoAtual: '10.0.46',
         storage,
         fetchFn: mockFetch,
         agora: agora + 4 * 60 * 60 * 1000,
@@ -233,20 +233,20 @@ describe('compararVersoes e validação de releases', () => {
         chamadasFetch++;
         return {
           ok: true,
-          json: async () => ({ version: '10.0.46', url: 'https://example.com/dist.zip' }),
+          json: async () => ({ version: '10.0.47', url: 'https://example.com/dist.zip' }),
         } as any;
       };
 
-      // Caso 1: App acabou de atualizar para 10.0.45 (consumirConfirmacaoAtualizacao rodou antes na abertura)
+      // Caso 1: App acabou de atualizar para 10.0.46 (consumirConfirmacaoAtualizacao rodou antes na abertura)
       const storagePosUpdate = criarMockStorage({
         versao_instalada_anterior: '10.0.42',
         ultima_checagem_atualizacao_auto: String(agora - 60 * 1000),
       });
-      expect(consumirConfirmacaoAtualizacao('10.0.45', storagePosUpdate)).toBe('10.0.45');
+      expect(consumirConfirmacaoAtualizacao('10.0.46', storagePosUpdate)).toBe('10.0.46');
       expect(storagePosUpdate.getItem('ultima_checagem_atualizacao_auto')).toBe('0');
 
       const resPosUpdate = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.45',
+        versaoAtual: '10.0.46',
         storage: storagePosUpdate,
         fetchFn: mockFetch,
         agora,
@@ -259,7 +259,7 @@ describe('compararVersoes e validação de releases', () => {
         ultima_checagem_atualizacao_auto: String(agora + 3600 * 1000),
       });
       const resFuturo = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.45',
+        versaoAtual: '10.0.46',
         storage: storageFuturo,
         fetchFn: mockFetch,
         agora,
@@ -271,7 +271,7 @@ describe('compararVersoes e validação de releases', () => {
         ultima_checagem_atualizacao_auto: 'invalido',
       });
       const resInvalido = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.45',
+        versaoAtual: '10.0.46',
         storage: storageInvalido,
         fetchFn: mockFetch,
         agora,

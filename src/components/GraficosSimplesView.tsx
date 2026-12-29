@@ -55,14 +55,21 @@ export function calcularComparacaoProximoMes(
 export function calcularResumoMesGraficos(
   mesSelecionado: string,
   evolucaoMensal: DashboardMetrics['evolucaoMensal'],
-  fallback: { totalReceitasMes: number; totalGastosMes: number; totalAPagarMes: number }
+  fallback: { totalReceitasMes: number; totalGastosMes: number; totalAtrasado: number }
 ) {
+  const [anoRef, mesRefNum] = mesSelecionado.split('-').map(Number);
+  const dtProximo = new Date(anoRef, mesRefNum, 1);
+  const proximoMesAno = `${dtProximo.getFullYear()}-${String(dtProximo.getMonth() + 1).padStart(2, '0')}`;
+
   const dadosMesAtual = evolucaoMensal.find((m) => m.mesAno === mesSelecionado);
+  const dadosProximo = evolucaoMensal.find((m) => m.mesAno === proximoMesAno);
+
   const entrou = dadosMesAtual
     ? (dadosMesAtual.receitas ?? fallback.totalReceitasMes)
     : fallback.totalReceitasMes;
   const saiu = dadosMesAtual ? dadosMesAtual.total : fallback.totalGastosMes;
-  const gastoFuturo = dadosMesAtual ? dadosMesAtual.pendente : fallback.totalAPagarMes;
+  const gastoFuturo =
+    (fallback.totalAtrasado || 0) + (dadosProximo ? dadosProximo.pendente : 0);
 
   return {
     entrou,
@@ -93,7 +100,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
 
   const {
     totalGastosMes,
-    totalAPagarMes,
+    totalAtrasado,
     totalEconomiasMes,
     reservaAcumuladaTotal,
     totalReceitasMes,
@@ -109,7 +116,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
   } = calcularResumoMesGraficos(mesSelecionado, evolucaoMensal, {
     totalReceitasMes,
     totalGastosMes,
-    totalAPagarMes,
+    totalAtrasado,
   });
 
   // Comparação do próximo mês com o mês atual (usando o mesmo total do gráfico de 5 meses)

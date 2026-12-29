@@ -206,7 +206,7 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(graficos).toContain('totalRecebidoMes');
     expect(graficos).toContain('totalAReceberMes');
     expect(graficos).toContain('totalGastosMes');
-    expect(graficos).toContain('totalAPagarMes');
+    expect(graficos).toContain('totalAtrasado');
     expect(graficos).toContain('cartao-comparacao-gastos');
     expect(graficos).toContain('resumo-recebido-a-receber');
     expect(graficos).toContain('ArrowUp');
@@ -382,42 +382,43 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(comp.percentualGastos).toBe('0');
   });
 
-  it('usa somente o mês selecionado no resumo Entrou, Saiu e Gasto futuro com a mesma origem do gráfico de cinco meses', () => {
+  it('soma contas vencidas pendentes e gastos programados do próximo mês no Gasto futuro sem contar pagas', () => {
     const evolucaoMensal = [
       { mesAno: '2026-10', label: 'Out/26', pago: 331000, pendente: 0, total: 331000, gastos: 331000, economias: 0, receitas: 0, tipoMes: 'passado' as const },
       { mesAno: '2026-11', label: 'Nov/26', pago: 352600, pendente: 0, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'passado' as const },
-      { mesAno: '2026-12', label: 'Dez/26', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'atual' as const },
+      { mesAno: '2026-12', label: 'Dez/26', pago: 292600, pendente: 60000, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'atual' as const },
       { mesAno: '2027-01', label: 'Jan/27', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'futuro' as const },
       { mesAno: '2027-02', label: 'Fev/27', pago: 0, pendente: 352600, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'futuro' as const },
     ];
 
+    // Dezembro com R$ 600,00 pendentes vencidos + Janeiro programado em R$ 3.526,00 = Gasto futuro R$ 4.126,00
     const resumo = calcularResumoMesGraficos('2026-12', evolucaoMensal, {
       totalReceitasMes: 0,
       totalGastosMes: 683600,
-      totalAPagarMes: 352600,
+      totalAtrasado: 60000,
     });
 
     expect(resumo).toEqual({
       entrou: 0,
       saiu: 352600,
-      gastoFuturo: 352600,
+      gastoFuturo: 412600,
     });
 
-    // Quando parte das contas do mês já foi paga e parte segue prevista (pendente)
-    const evolucaoComReceitaEParcial = evolucaoMensal.map((m) =>
-      m.mesAno === '2026-12'
-        ? { ...m, receitas: 400000, pago: 100000, pendente: 252600, total: 352600 }
-        : { ...m, receitas: 300000 }
-    );
-    const resumoComReceita = calcularResumoMesGraficos('2026-12', evolucaoComReceitaEParcial, {
+    // Contas já pagas no próximo mês não entram no Gasto futuro
+    const evolucaoComPagoEmJaneiro = evolucaoMensal.map((m) => {
+      if (m.mesAno === '2026-12') return { ...m, receitas: 400000 };
+      if (m.mesAno === '2027-01') return { ...m, pago: 100000, pendente: 252600, total: 352600 };
+      return m;
+    });
+    const resumoComPago = calcularResumoMesGraficos('2026-12', evolucaoComPagoEmJaneiro, {
       totalReceitasMes: 400000,
       totalGastosMes: 683600,
-      totalAPagarMes: 252600,
+      totalAtrasado: 60000,
     });
-    expect(resumoComReceita).toEqual({
+    expect(resumoComPago).toEqual({
       entrou: 400000,
       saiu: 352600,
-      gastoFuturo: 252600,
+      gastoFuturo: 312600,
     });
   });
 });
