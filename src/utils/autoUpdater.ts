@@ -1,7 +1,7 @@
 import { ReleaseInfo } from '../components/ModalAtualizacao';
 import { compararVersoes } from './versao';
 
-export const INTERVALO_CHECAGEM_AUTO_MS = 6 * 60 * 60 * 1000; // 6 horas
+export const INTERVALO_CHECAGEM_AUTO_MS = 24 * 60 * 60 * 1000; // 24 horas
 export const INTERVALO_ADIAR_LEMBRETE_MS = 24 * 60 * 60 * 1000; // 24 horas
 export const TIMEOUT_FETCH_MS = 4000; // 4 segundos
 export const URL_VERSION_JSON = 'https://site3facil-a11y.github.io/Em-dia/version.json';
@@ -182,7 +182,7 @@ export async function checarAtualizacaoAuto(
   params: ChecarAtualizacaoParams = {}
 ): Promise<ResultadoChecagemAtualizacao | null> {
   const {
-    versaoAtual = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.38',
+    versaoAtual = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.39',
     nativeBuildAtual = typeof __NATIVE_BUILD__ === 'number' ? __NATIVE_BUILD__ : 3,
     ignorarIntervalo = false,
     fetchFn = typeof fetch !== 'undefined' ? fetch : undefined,
@@ -201,7 +201,7 @@ export async function checarAtualizacaoAuto(
     return null;
   }
 
-  // 2. Frequência: só consulta novamente após 6 horas (reseta se a versão instalada anterior for diferente)
+  // 2. Frequência: só consulta novamente após 24 horas (reseta se a versão instalada anterior for diferente)
   const versaoAnterior = storage.getItem('versao_instalada_anterior');
   if (versaoAnterior && versaoAnterior !== versaoAtual) {
     storage.setItem('versao_instalada_anterior', versaoAtual);

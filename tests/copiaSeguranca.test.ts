@@ -75,7 +75,7 @@ describe('Cópia de segurança do Em Dia', () => {
     });
 
     const copia = montarCopiaSeguranca(db.export(), {
-      versaoApp: '10.0.38',
+      versaoApp: '10.0.39',
       storage: storageOrigem,
       agora,
       resumo,
@@ -116,7 +116,7 @@ describe('Cópia de segurança do Em Dia', () => {
     });
 
     const copia = montarCopiaSeguranca(dbOrigem.export(), {
-      versaoApp: '10.0.38',
+      versaoApp: '10.0.39',
       storage: storageOrigem,
       agora: new Date(2026, 11, 27, 10, 0, 0),
       resumo: contarRegistrosBanco(dbOrigem),

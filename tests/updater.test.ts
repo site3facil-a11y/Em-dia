@@ -5,6 +5,7 @@ import { compararVersoes } from '../src/utils/versao';
 import {
   checarAtualizacaoAuto,
   adiarAvisoAtualizacao,
+  foiAdiadoRecentemente,
   limparIntervaloChecagem,
   registrarAtualizacaoAplicada,
   consumirConfirmacaoAtualizacao,
@@ -147,7 +148,7 @@ describe('compararVersoes e validação de releases', () => {
       };
     };
 
-    it('deve respeitar o intervalo de 6 horas para checagem automática', async () => {
+    it('deve respeitar o intervalo de 24 horas para checagem automática', async () => {
       const agora = 1700000000000;
       let chamadasFetch = 0;
       const mockFetch = async () => {
@@ -158,35 +159,35 @@ describe('compararVersoes e validação de releases', () => {
         } as any;
       };
 
-      // 1. Checagem realizada há 3 horas (deve pular)
-      const storage3h = criarMockStorage({
-        ultima_checagem_atualizacao_auto: String(agora - 3 * 60 * 60 * 1000),
+      // 1. Checagem realizada há 12 horas (deve pular)
+      const storage12h = criarMockStorage({
+        ultima_checagem_atualizacao_auto: String(agora - 12 * 60 * 60 * 1000),
       });
-      const res3h = await checarAtualizacaoAuto({
+      const res12h = await checarAtualizacaoAuto({
         versaoAtual: '1.0.29',
-        storage: storage3h,
+        storage: storage12h,
         fetchFn: mockFetch,
         agora,
       });
-      expect(res3h).toBeNull();
+      expect(res12h).toBeNull();
       expect(chamadasFetch).toBe(0);
 
-      // 2. Checagem realizada há 7 horas (deve consultar)
-      const storage7h = criarMockStorage({
-        ultima_checagem_atualizacao_auto: String(agora - 7 * 60 * 60 * 1000),
+      // 2. Checagem realizada há 25 horas (deve consultar)
+      const storage25h = criarMockStorage({
+        ultima_checagem_atualizacao_auto: String(agora - 25 * 60 * 60 * 1000),
       });
-      const res7h = await checarAtualizacaoAuto({
+      const res25h = await checarAtualizacaoAuto({
         versaoAtual: '1.0.29',
-        storage: storage7h,
+        storage: storage25h,
         fetchFn: mockFetch,
         agora,
       });
-      expect(res7h).not.toBeNull();
-      expect(res7h?.temAtualizacao).toBe(true);
-      expect(res7h?.versao).toBe('1.1.0');
+      expect(res25h).not.toBeNull();
+      expect(res25h?.temAtualizacao).toBe(true);
+      expect(res25h?.versao).toBe('1.1.0');
       expect(chamadasFetch).toBe(1);
       // Deve ter salvo o timestamp atual
-      expect(storage7h.getItem('ultima_checagem_atualizacao_auto')).toBe(String(agora));
+      expect(storage25h.getItem('ultima_checagem_atualizacao_auto')).toBe(String(agora));
     });
 
     it('deve adiar aviso por 24 horas ao selecionar "Depois"', async () => {
@@ -211,16 +212,19 @@ describe('compararVersoes e validação de releases', () => {
       });
       expect(res12h).toBeNull();
 
-      // Consulta 25 horas depois (fora das 24h: deve alertar normalmente)
-      const res25h = await checarAtualizacaoAuto({
+      // Após 25 horas do adiamento, o bloqueio de "Depois" já expirou
+      expect(foiAdiadoRecentemente('1.1.0', storage as any, agora + 25 * 60 * 60 * 1000)).toBe(false);
+
+      // Próxima checagem automática após o intervalo de 24h (agora + 37h): deve alertar normalmente
+      const res37h = await checarAtualizacaoAuto({
         versaoAtual: '1.0.29',
         storage,
         fetchFn: mockFetch,
-        agora: agora + 25 * 60 * 60 * 1000,
+        agora: agora + 37 * 60 * 60 * 1000,
       });
-      expect(res25h).not.toBeNull();
-      expect(res25h?.temAtualizacao).toBe(true);
-      expect(res25h?.versao).toBe('1.1.0');
+      expect(res37h).not.toBeNull();
+      expect(res37h?.temAtualizacao).toBe(true);
+      expect(res37h?.versao).toBe('1.1.0');
     });
 
     it('deve pular imediatamente sem erro quando estiver offline', async () => {
