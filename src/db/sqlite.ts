@@ -271,9 +271,37 @@ export function criarSchema(db: Database) {
       valor INTEGER NOT NULL, -- em centavos
       data TEXT NOT NULL, -- YYYY-MM-DD
       observacoes TEXT,
+      tipo TEXT NOT NULL DEFAULT 'unica',
+      status TEXT NOT NULL DEFAULT 'recebido',
+      numero_parcela INTEGER NOT NULL DEFAULT 1,
+      total_parcelas INTEGER NOT NULL DEFAULT 1,
+      recorrencia_id INTEGER,
       data_criacao TEXT NOT NULL
     );
   `);
+
+  // Garante colunas novas mesmo se a tabela receitas já existia na versão anterior
+  try {
+    const colunasReceitas = db.exec('PRAGMA table_info(receitas);');
+    const nomesColunas = (colunasReceitas[0]?.values || []).map((c: any) => c[1]);
+    if (!nomesColunas.includes('tipo')) {
+      db.run("ALTER TABLE receitas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'unica';");
+    }
+    if (!nomesColunas.includes('status')) {
+      db.run("ALTER TABLE receitas ADD COLUMN status TEXT NOT NULL DEFAULT 'recebido';");
+    }
+    if (!nomesColunas.includes('numero_parcela')) {
+      db.run("ALTER TABLE receitas ADD COLUMN numero_parcela INTEGER NOT NULL DEFAULT 1;");
+    }
+    if (!nomesColunas.includes('total_parcelas')) {
+      db.run("ALTER TABLE receitas ADD COLUMN total_parcelas INTEGER NOT NULL DEFAULT 1;");
+    }
+    if (!nomesColunas.includes('recorrencia_id')) {
+      db.run("ALTER TABLE receitas ADD COLUMN recorrencia_id INTEGER;");
+    }
+  } catch (err) {
+    console.warn('Aviso ao verificar colunas de receitas:', err);
+  }
 
   // Índices para otimização de consultas críticas
   db.run(`
@@ -285,6 +313,7 @@ export function criarSchema(db: Database) {
     CREATE INDEX IF NOT EXISTS idx_contas_categoria ON contas(categoria_id);
     CREATE INDEX IF NOT EXISTS idx_cofrinho_depositos_cid ON cofrinho_depositos(cofrinho_id);
     CREATE INDEX IF NOT EXISTS idx_receitas_data ON receitas(data);
+    CREATE INDEX IF NOT EXISTS idx_receitas_status ON receitas(status);
   `);
 }
 
@@ -614,6 +643,30 @@ export function executarMigracoes(db: Database) {
     }
     versao = 12;
     definirVersaoSchema(db, 12);
+  }
+
+  // Garante que colunas adicionais de receitas existam sem perder dados
+  try {
+    const colunasReceitas = db.exec("PRAGMA table_info(receitas);");
+    const nomesColunas = (colunasReceitas[0]?.values || []).map((c: any) => c[1]);
+    if (!nomesColunas.includes('tipo')) {
+      db.run("ALTER TABLE receitas ADD COLUMN tipo TEXT NOT NULL DEFAULT 'unica';");
+    }
+    if (!nomesColunas.includes('status')) {
+      db.run("ALTER TABLE receitas ADD COLUMN status TEXT NOT NULL DEFAULT 'recebido';");
+    }
+    if (!nomesColunas.includes('numero_parcela')) {
+      db.run("ALTER TABLE receitas ADD COLUMN numero_parcela INTEGER NOT NULL DEFAULT 1;");
+    }
+    if (!nomesColunas.includes('total_parcelas')) {
+      db.run("ALTER TABLE receitas ADD COLUMN total_parcelas INTEGER NOT NULL DEFAULT 1;");
+    }
+    if (!nomesColunas.includes('recorrencia_id')) {
+      db.run("ALTER TABLE receitas ADD COLUMN recorrencia_id INTEGER;");
+    }
+    db.run('CREATE INDEX IF NOT EXISTS idx_receitas_status ON receitas(status);');
+  } catch (err) {
+    console.warn('Aviso ao sincronizar colunas de receitas:', err);
   }
 
   // Reativa PRAGMA foreign_keys = ON

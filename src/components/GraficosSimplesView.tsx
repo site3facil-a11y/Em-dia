@@ -1,5 +1,15 @@
 import React from 'react';
-import { BarChart3, ChevronLeft, ChevronRight, TrendingUp, ShieldCheck, Wallet, ArrowUpRight, ArrowDownRight, Sparkles } from 'lucide-react';
+import {
+  BarChart3,
+  ChevronLeft,
+  ChevronRight,
+  TrendingUp,
+  Wallet,
+  ArrowUp,
+  ArrowDown,
+  ArrowUpRight,
+  ArrowDownRight,
+} from 'lucide-react';
 import { DashboardMetrics } from '../types';
 import { formatarMoeda, formatarMesAno } from '../utils/formatters';
 import { GraficoBarras } from './GraficoBarras';
@@ -36,11 +46,29 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
     totalEconomiasMes,
     reservaAcumuladaTotal,
     totalReceitasMes,
+    totalRecebidoMes = 0,
+    totalAReceberMes = 0,
     saldoMes,
     evolucaoMensal,
   } = metrics;
 
   const sobrou = saldoMes >= 0;
+
+  // Comparação do próximo mês com o mês atual
+  const [anoRef, mesRefNum] = mesSelecionado.split('-').map(Number);
+  const dtProximo = new Date(anoRef, mesRefNum, 1);
+  const proximoMesAno = `${dtProximo.getFullYear()}-${String(dtProximo.getMonth() + 1).padStart(2, '0')}`;
+  const dadosProximo = evolucaoMensal.find((m) => m.mesAno === proximoMesAno);
+  const gastosProximoMes = dadosProximo ? dadosProximo.total : 0;
+
+  const diferencaGastos = gastosProximoMes - totalGastosMes;
+  let percentualGastos = '0';
+  if (totalGastosMes > 0) {
+    const p = (Math.abs(diferencaGastos) / totalGastosMes) * 100;
+    percentualGastos = p % 1 === 0 ? p.toFixed(0) : p.toFixed(1).replace('.', ',');
+  } else if (gastosProximoMes > 0) {
+    percentualGastos = '100';
+  }
 
   // Cálculos da previsão futura (próximos 2 meses) e histórico (2 meses anteriores)
   const mesesFuturos = evolucaoMensal.filter((m) => m.tipoMes === 'futuro');
@@ -77,24 +105,44 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
         </button>
       </div>
 
-      {/* CARDS RESUMO DO MÊS: GASTOS E ECONOMIAS (SEM RESÍDUO) */}
+      {/* CARDS RESUMO DO MÊS: COMPARAÇÃO PRÓXIMO MÊS VS ATUAL E ECONOMIAS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        {/* Gastos do Mês */}
-        <div className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+        {/* Comparação dos Gastos do Próximo Mês com o Mês Atual */}
+        <div
+          data-testid="cartao-comparacao-gastos"
+          className="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs"
+        >
           <div className="flex items-center justify-between mb-1.5">
             <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">
-              1. Gastos do Mês
+              1. Próximo Mês ({formatarMesAno(proximoMesAno)})
             </span>
             <div className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
               <Wallet className="w-4 h-4" />
             </div>
           </div>
           <h4 className="text-2xl font-extrabold font-mono text-slate-900 dark:text-white">
-            {formatarMoeda(totalGastosMes)}
+            {formatarMoeda(gastosProximoMes)}
           </h4>
-          <p className="text-[11px] text-slate-400 mt-1">
-            Contas e despesas operacionais do período
-          </p>
+          <div className="flex items-center gap-1.5 mt-2 text-xs font-semibold flex-wrap">
+            {diferencaGastos > 0 ? (
+              <span className="inline-flex items-center gap-0.5 text-rose-600 dark:text-rose-400 font-mono font-bold">
+                <ArrowUp className="w-3.5 h-3.5 stroke-[2.5]" />
+                +{formatarMoeda(diferencaGastos)} (+{percentualGastos}%)
+              </span>
+            ) : diferencaGastos < 0 ? (
+              <span className="inline-flex items-center gap-0.5 text-emerald-600 dark:text-emerald-400 font-mono font-bold">
+                <ArrowDown className="w-3.5 h-3.5 stroke-[2.5]" />
+                -{formatarMoeda(Math.abs(diferencaGastos))} (-{percentualGastos}%)
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-0.5 text-slate-500 dark:text-slate-400 font-mono font-bold">
+                <span>=</span> R$ 0,00 (0%)
+              </span>
+            )}
+            <span className="text-[11px] text-slate-400 font-normal">
+              em relação a {formatarMesAno(mesSelecionado)} ({formatarMoeda(totalGastosMes)})
+            </span>
+          </div>
         </div>
 
         {/* Economias (Porquinho) */}
@@ -176,46 +224,69 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
         </div>
       </div>
 
-      {/* RESUMO DISCRETO DO MÊS: ENTROU, SAIU, SOBROU/FALTOU (NO FINAL DA TELA DE GRÁFICOS) */}
+      {/* RESUMO DISCRETO DO MÊS: ENTROU, SAIU, SOBROU/FALTOU COM DETALHAMENTO DE RECEBIDO E A RECEBER */}
       <div
         data-testid="resumo-entrou-saiu-sobrou"
-        className="bg-white/80 dark:bg-slate-900/70 px-3.5 py-2.5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between gap-2 text-[11px]"
+        className="bg-white/80 dark:bg-slate-900/70 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 space-y-2 text-[11px]"
       >
-        <div className="flex-1 text-left min-w-0">
-          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
-            Entrou
-          </span>
-          <strong className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs truncate block">
-            {formatarMoeda(totalReceitasMes)}
-          </strong>
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex-1 text-left min-w-0">
+            <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+              Entrou
+            </span>
+            <strong className="font-mono font-bold text-emerald-600 dark:text-emerald-400 text-xs truncate block">
+              {formatarMoeda(totalReceitasMes)}
+            </strong>
+          </div>
+
+          <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+
+          <div className="flex-1 text-center min-w-0">
+            <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+              Saiu
+            </span>
+            <strong className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs truncate block">
+              {formatarMoeda(totalGastosMes)}
+            </strong>
+          </div>
+
+          <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
+
+          <div className="flex-1 text-right min-w-0">
+            <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
+              {sobrou ? 'Sobrou' : 'Faltou'}
+            </span>
+            <strong
+              className={`font-mono font-bold text-xs truncate block ${
+                sobrou
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
+              }`}
+            >
+              {formatarMoeda(Math.abs(saldoMes))}
+            </strong>
+          </div>
         </div>
 
-        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
-
-        <div className="flex-1 text-center min-w-0">
-          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
-            Saiu
-          </span>
-          <strong className="font-mono font-bold text-rose-600 dark:text-rose-400 text-xs truncate block">
-            {formatarMoeda(totalGastosMes)}
-          </strong>
-        </div>
-
-        <div className="h-6 w-px bg-slate-200 dark:bg-slate-800 flex-shrink-0" />
-
-        <div className="flex-1 text-right min-w-0">
-          <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
-            {sobrou ? 'Sobrou' : 'Faltou'}
-          </span>
-          <strong
-            className={`font-mono font-bold text-xs truncate block ${
-              sobrou
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-rose-600 dark:text-rose-400'
-            }`}
-          >
-            {formatarMoeda(Math.abs(saldoMes))}
-          </strong>
+        {/* Detalhe discreto: o que já foi recebido e o que ainda falta receber */}
+        <div
+          data-testid="resumo-recebido-a-receber"
+          className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400"
+        >
+          <div className="flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
+            <span>Recebido:</span>
+            <strong className="font-mono font-bold text-emerald-600 dark:text-emerald-400">
+              {formatarMoeda(totalRecebidoMes)}
+            </strong>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500 inline-block" />
+            <span>A receber:</span>
+            <strong className="font-mono font-bold text-amber-600 dark:text-amber-400">
+              {formatarMoeda(totalAReceberMes)}
+            </strong>
+          </div>
         </div>
       </div>
     </div>

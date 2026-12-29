@@ -114,6 +114,11 @@ export interface Receita {
   valor: number; // Em centavos (INTEGER)
   data: string; // YYYY-MM-DD
   observacoes?: string | null;
+  tipo?: 'unica' | 'recorrente' | 'parcelada';
+  status?: 'recebido' | 'pendente';
+  numero_parcela?: number;
+  total_parcelas?: number;
+  recorrencia_id?: number | null;
   data_criacao: string;
 }
 
@@ -134,6 +139,8 @@ export interface DashboardMetrics {
 
   // Receitas e Saldo do Mês
   totalReceitasMes: number;
+  totalRecebidoMes: number;
+  totalAReceberMes: number;
   saldoMes: number; // totalReceitasMes - totalGastosMes
 
   gastosPorCategoria: {

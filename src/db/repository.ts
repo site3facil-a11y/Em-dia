@@ -1420,17 +1420,25 @@ export async function obterMetricasDashboard(mesAnoRef?: string): Promise<Dashbo
   const reservaAcumuladaTotal = (stmtCofTotal.getAsObject().totalGeral as number) || 0;
   stmtCofTotal.free();
 
-  // 8b. Total de receitas do mês selecionado (em centavos)
+  // 8b. Total de receitas do mês selecionado (em centavos), separando recebido e a receber
   let totalReceitasMes = 0;
+  let totalRecebidoMes = 0;
+  let totalAReceberMes = 0;
   try {
     const stmtRecMes = db.prepare(`
-      SELECT COALESCE(SUM(valor), 0) AS totalReceitas
+      SELECT 
+        COALESCE(SUM(valor), 0) AS totalReceitas,
+        COALESCE(SUM(CASE WHEN status != 'pendente' THEN valor ELSE 0 END), 0) AS totalRecebido,
+        COALESCE(SUM(CASE WHEN status = 'pendente' THEN valor ELSE 0 END), 0) AS totalAReceber
       FROM receitas
       WHERE strftime('%Y-%m', data) = ?;
     `);
     stmtRecMes.bind([mesAnoAtual]);
     stmtRecMes.step();
-    totalReceitasMes = (stmtRecMes.getAsObject().totalReceitas as number) || 0;
+    const rowRec = stmtRecMes.getAsObject() as any;
+    totalReceitasMes = (rowRec.totalReceitas as number) || 0;
+    totalRecebidoMes = (rowRec.totalRecebido as number) || 0;
+    totalAReceberMes = (rowRec.totalAReceber as number) || 0;
     stmtRecMes.free();
   } catch (err) {
     console.warn('Tabela receitas ainda indisponível:', err);
@@ -1519,6 +1527,8 @@ export async function obterMetricasDashboard(mesAnoRef?: string): Promise<Dashbo
     residualMes: 0,
     reservaAcumuladaTotal,
     totalReceitasMes,
+    totalRecebidoMes,
+    totalAReceberMes,
     saldoMes,
     gastosPorCategoria,
     evolucaoMensal: mesesEvolucao,
@@ -1603,6 +1613,10 @@ export interface NovaReceitaInput {
   valor: number | string; // Em reais (convertido com segurança para centavos)
   data: string; // YYYY-MM-DD
   observacoes?: string;
+  tipo?: 'unica' | 'recorrente' | 'parcelada';
+  status?: 'recebido' | 'pendente';
+  numero_parcelas?: number | string;
+  modo_valor_parcelado?: 'parcela' | 'total';
 }
 
 export interface EditarReceitaInput extends NovaReceitaInput {
@@ -1616,7 +1630,7 @@ function validarDataIso(data: string): boolean {
 export async function listarReceitas(mesAno?: string): Promise<Receita[]> {
   const db = await getDb();
   let sql = `
-    SELECT id, descricao, valor, data, observacoes, data_criacao
+    SELECT id, descricao, valor, data, observacoes, tipo, status, numero_parcela, total_parcelas, recorrencia_id, data_criacao
     FROM receitas
   `;
   const params: any[] = [];
@@ -1640,6 +1654,11 @@ export async function listarReceitas(mesAno?: string): Promise<Receita[]> {
       valor: row.valor,
       data: row.data,
       observacoes: row.observacoes || null,
+      tipo: (row.tipo as any) || 'unica',
+      status: (row.status as any) || 'recebido',
+      numero_parcela: typeof row.numero_parcela === 'number' ? row.numero_parcela : 1,
+      total_parcelas: typeof row.total_parcelas === 'number' ? row.total_parcelas : 1,
+      recorrencia_id: row.recorrencia_id || null,
       data_criacao: row.data_criacao,
     });
   }
@@ -1661,19 +1680,72 @@ export async function criarReceita(input: NovaReceitaInput): Promise<number> {
     throw new Error('Informe uma data válida.');
   }
 
+  const tipo: 'unica' | 'recorrente' | 'parcelada' = input.tipo || 'unica';
   const hoje = getHojeIso();
+  const diaBase = extrairPartesData(data).dia;
+
   return await executarEmTransacao((db) => {
-    db.run(
-      `INSERT INTO receitas (descricao, valor, data, observacoes, data_criacao)
-       VALUES (?, ?, ?, ?, ?);`,
-      [descricao, valorCentavos, data, input.observacoes?.trim() || null, hoje]
-    );
-    const res = db.exec('SELECT last_insert_rowid() as id;');
-    const id = res[0]?.values[0]?.[0] as number;
-    if (!id) {
+    let primeiroId = 0;
+
+    if (tipo === 'recorrente') {
+      // Todo mês: repete nos meses seguintes (12 ocorrências geradas à frente)
+      const recorrenciaId = Date.now();
+      let dataCorr = data;
+      for (let i = 0; i < 12; i++) {
+        if (i > 0) {
+          dataCorr = calcularProximoVencimento(dataCorr, 'mensal', diaBase);
+        }
+        const statusParc = input.status || (dataCorr <= hoje ? 'recebido' : 'pendente');
+        db.run(
+          `INSERT INTO receitas (descricao, valor, data, observacoes, tipo, status, numero_parcela, total_parcelas, recorrencia_id, data_criacao)
+           VALUES (?, ?, ?, ?, 'recorrente', ?, ?, 12, ?, ?);`,
+          [descricao, valorCentavos, dataCorr, input.observacoes?.trim() || null, statusParc, i + 1, recorrenciaId, hoje]
+        );
+        if (i === 0) {
+          const res = db.exec('SELECT last_insert_rowid() as id;');
+          primeiroId = res[0]?.values[0]?.[0] as number;
+        }
+      }
+    } else if (tipo === 'parcelada') {
+      // Parcelado: cai parcela por parcela nos meses certos
+      const totalParcelas = Math.max(2, Math.min(120, Number(input.numero_parcelas) || 2));
+      const valParcelaCentavos = input.modo_valor_parcelado === 'total'
+        ? Math.round(valorCentavos / totalParcelas)
+        : valorCentavos;
+      const recorrenciaId = Date.now();
+      let dataCorr = data;
+      for (let i = 0; i < totalParcelas; i++) {
+        if (i > 0) {
+          dataCorr = calcularProximoVencimento(dataCorr, 'mensal', diaBase);
+        }
+        const statusParc = input.status || (dataCorr <= hoje ? 'recebido' : 'pendente');
+        const descParcela = totalParcelas > 1 ? `${descricao} (${i + 1}/${totalParcelas})` : descricao;
+        db.run(
+          `INSERT INTO receitas (descricao, valor, data, observacoes, tipo, status, numero_parcela, total_parcelas, recorrencia_id, data_criacao)
+           VALUES (?, ?, ?, ?, 'parcelada', ?, ?, ?, ?, ?);`,
+          [descParcela, valParcelaCentavos, dataCorr, input.observacoes?.trim() || null, statusParc, i + 1, totalParcelas, recorrenciaId, hoje]
+        );
+        if (i === 0) {
+          const res = db.exec('SELECT last_insert_rowid() as id;');
+          primeiroId = res[0]?.values[0]?.[0] as number;
+        }
+      }
+    } else {
+      // Uma vez: data marcada
+      const statusFinal = input.status || (data <= hoje ? 'recebido' : 'pendente');
+      db.run(
+        `INSERT INTO receitas (descricao, valor, data, observacoes, tipo, status, numero_parcela, total_parcelas, recorrencia_id, data_criacao)
+         VALUES (?, ?, ?, ?, 'unica', ?, 1, 1, NULL, ?);`,
+        [descricao, valorCentavos, data, input.observacoes?.trim() || null, statusFinal, hoje]
+      );
+      const res = db.exec('SELECT last_insert_rowid() as id;');
+      primeiroId = res[0]?.values[0]?.[0] as number;
+    }
+
+    if (!primeiroId) {
       throw new Error('Falha ao obter identificador da receita criada.');
     }
-    return id;
+    return primeiroId;
   });
 }
 
@@ -1694,11 +1766,60 @@ export async function atualizarReceita(input: EditarReceitaInput): Promise<void>
   await executarEmTransacao((db) => {
     db.run(
       `UPDATE receitas
-       SET descricao = ?, valor = ?, data = ?, observacoes = ?
+       SET descricao = ?, valor = ?, data = ?, observacoes = ?,
+           tipo = COALESCE(?, tipo),
+           status = COALESCE(?, status)
        WHERE id = ?;`,
-      [descricao, valorCentavos, data, input.observacoes?.trim() || null, input.id]
+      [
+        descricao,
+        valorCentavos,
+        data,
+        input.observacoes?.trim() || null,
+        input.tipo || null,
+        input.status || null,
+        input.id,
+      ]
     );
   });
+}
+
+export async function alternarStatusReceita(id: number): Promise<'recebido' | 'pendente'> {
+  return await executarEmTransacao((db) => {
+    const res = db.exec('SELECT status FROM receitas WHERE id = ?;', [id]);
+    const statusAtual = (res[0]?.values[0]?.[0] as string) || 'recebido';
+    const novoStatus: 'recebido' | 'pendente' = statusAtual === 'pendente' ? 'recebido' : 'pendente';
+    db.run('UPDATE receitas SET status = ? WHERE id = ?;', [novoStatus, id]);
+    return novoStatus;
+  });
+}
+
+export async function obterResumoReceitasMes(mesAno: string): Promise<{
+  total: number;
+  recebido: number;
+  aReceber: number;
+}> {
+  const db = await getDb();
+  try {
+    const stmt = db.prepare(`
+      SELECT 
+        COALESCE(SUM(valor), 0) AS total,
+        COALESCE(SUM(CASE WHEN status != 'pendente' THEN valor ELSE 0 END), 0) AS recebido,
+        COALESCE(SUM(CASE WHEN status = 'pendente' THEN valor ELSE 0 END), 0) AS aReceber
+      FROM receitas
+      WHERE strftime('%Y-%m', data) = ?;
+    `);
+    stmt.bind([mesAno]);
+    stmt.step();
+    const row = stmt.getAsObject() as any;
+    stmt.free();
+    return {
+      total: (row.total as number) || 0,
+      recebido: (row.recebido as number) || 0,
+      aReceber: (row.aReceber as number) || 0,
+    };
+  } catch {
+    return { total: 0, recebido: 0, aReceber: 0 };
+  }
 }
 
 export async function excluirReceita(id: number): Promise<void> {

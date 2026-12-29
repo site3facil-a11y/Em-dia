@@ -32,6 +32,7 @@ interface ListaMinhasDespesasProps {
   onDesfazerPagamento: (parcelaId: number) => void;
   onNovaConta: () => void;
   onNovaReceita: () => void;
+  onAlternarStatusReceita?: (receita: Receita) => void;
   onEditarReceita: (receita: Receita) => void;
   onExcluirReceita: (receita: Receita) => void;
   onVerDetalhes: (contaId: number) => void;
@@ -400,6 +401,7 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
   onDesfazerPagamento,
   onNovaConta,
   onNovaReceita,
+  onAlternarStatusReceita,
   onEditarReceita,
   onExcluirReceita,
   onVerDetalhes,
@@ -688,48 +690,90 @@ export const ListaMinhasDespesas: React.FC<ListaMinhasDespesasProps> = ({
           </div>
         ) : (
           <div className="space-y-2.5">
-            {receitas.map((rec) => (
-              <div
-                key={rec.id}
-                className="bg-white dark:bg-slate-900 rounded-2xl p-3.5 border border-emerald-200/80 dark:border-emerald-900/60 shadow-2xs flex items-center justify-between gap-2.5"
-              >
-                <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                  <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
-                    <ArrowDownLeft className="w-4 h-4" />
+            {receitas.map((rec) => {
+              const isRecebido = rec.status !== 'pendente';
+              const tagTipo =
+                rec.tipo === 'recorrente'
+                  ? 'Todo mês'
+                  : rec.tipo === 'parcelada' && (rec.total_parcelas || 1) > 1
+                  ? `Parcela ${rec.numero_parcela || 1}/${rec.total_parcelas}`
+                  : null;
+              return (
+                <div
+                  key={rec.id}
+                  className={`bg-white dark:bg-slate-900 rounded-2xl p-3.5 border shadow-2xs flex items-center justify-between gap-2.5 ${
+                    isRecebido
+                      ? 'border-emerald-200/80 dark:border-emerald-900/60'
+                      : 'border-amber-200/80 dark:border-amber-900/60'
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                    {onAlternarStatusReceita ? (
+                      <button
+                        type="button"
+                        onClick={() => onAlternarStatusReceita(rec)}
+                        aria-label={isRecebido ? 'Marcar como a receber' : 'Marcar como recebido'}
+                        title={isRecebido ? 'Clique para marcar como a receber' : 'Clique para marcar como recebido'}
+                        className={`w-9 h-9 rounded-full flex items-center justify-center flex-shrink-0 transition-transform active:scale-90 cursor-pointer ${
+                          isRecebido
+                            ? 'bg-emerald-500 text-white shadow-xs'
+                            : 'border-2 border-amber-400 text-amber-500 hover:bg-amber-50 dark:hover:bg-amber-950/40'
+                        }`}
+                      >
+                        <Check className={`w-4 h-4 ${isRecebido ? 'stroke-[3]' : ''}`} />
+                      </button>
+                    ) : (
+                      <div className="w-9 h-9 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-400 flex items-center justify-center flex-shrink-0">
+                        <ArrowDownLeft className="w-4 h-4" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
+                          {rec.descricao}
+                        </h4>
+                        {tagTipo && (
+                          <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                            {tagTipo}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {isRecebido ? 'Recebido em' : 'A receber em'} {formatarData(rec.data)}
+                        {rec.observacoes ? ` • ${rec.observacoes}` : ''}
+                      </p>
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <h4 className="text-sm font-bold text-slate-900 dark:text-white truncate">
-                      {rec.descricao}
-                    </h4>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                      Recebido em {formatarData(rec.data)}
-                      {rec.observacoes ? ` • ${rec.observacoes}` : ''}
-                    </p>
+                  <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <span
+                      className={`font-mono font-extrabold text-sm mr-1 ${
+                        isRecebido
+                          ? 'text-emerald-600 dark:text-emerald-400'
+                          : 'text-amber-600 dark:text-amber-400'
+                      }`}
+                    >
+                      + {formatarMoeda(rec.valor)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => onEditarReceita(rec)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      aria-label="Editar receita"
+                    >
+                      <Pencil className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onExcluirReceita(rec)}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                      aria-label="Excluir receita"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="flex items-center gap-1.5 flex-shrink-0">
-                  <span className="font-mono font-extrabold text-sm text-emerald-600 dark:text-emerald-400 mr-1">
-                    + {formatarMoeda(rec.valor)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onEditarReceita(rec)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    aria-label="Editar receita"
-                  >
-                    <Pencil className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onExcluirReceita(rec)}
-                    className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
-                    aria-label="Excluir receita"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )
       ) : parcelasFiltradas.length === 0 ? (

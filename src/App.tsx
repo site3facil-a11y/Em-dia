@@ -73,6 +73,7 @@ import {
   listarReceitas,
   criarReceita,
   atualizarReceita,
+  alternarStatusReceita,
   excluirReceita,
   NovaReceitaInput,
   EditarReceitaInput,
@@ -557,6 +558,11 @@ export default function App() {
     await carregarDados();
   };
 
+  const handleAlternarStatusReceita = async (rec: Receita): Promise<void> => {
+    await alternarStatusReceita(rec.id);
+    await carregarDados();
+  };
+
   const totalContas = React.useMemo(() => {
     return new Set(parcelas.map((p) => p.conta_id)).size;
   }, [parcelas]);
@@ -691,6 +697,7 @@ export default function App() {
                 onDesfazerPagamento={handleDesfazerPagamento}
                 onNovaConta={abrirNovaConta}
                 onNovaReceita={abrirNovaReceita}
+                onAlternarStatusReceita={handleAlternarStatusReceita}
                 onEditarReceita={(rec) => {
                   setReceitaEmEdicao(rec);
                   setModalReceitaAberto(true);
