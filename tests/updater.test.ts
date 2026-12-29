@@ -12,6 +12,7 @@ import {
   resumirNotasVersao,
   URL_VERSION_JSON,
 } from '../src/utils/autoUpdater';
+import { deveBloquearNavegacaoAtualizacao } from '../src/components/ModalAtualizacao';
 
 describe('compararVersoes e validação de releases', () => {
   it('deve comparar versões semânticas corretamente com ou sem prefixo v', () => {
@@ -197,14 +198,14 @@ describe('compararVersoes e validação de releases', () => {
         chamadasFetch++;
         return {
           ok: true,
-          json: async () => ({ version: '10.0.44', url: 'https://example.com/dist.zip' }),
+          json: async () => ({ version: '10.0.46', url: 'https://example.com/dist.zip' }),
         } as any;
       };
 
       // Primeira abertura (sem registro anterior de ultima_checagem_atualizacao_auto)
       const storage = criarMockStorage();
       const primeira = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.43',
+        versaoAtual: '10.0.45',
         storage,
         fetchFn: mockFetch,
         agora,
@@ -212,11 +213,11 @@ describe('compararVersoes e validação de releases', () => {
       expect(chamadasFetch).toBe(1);
       expect(primeira).not.toBeNull();
       expect(primeira?.temAtualizacao).toBe(true);
-      expect(primeira?.versao).toBe('10.0.44');
+      expect(primeira?.versao).toBe('10.0.46');
 
       // Reabertura 4 horas depois (dentro de 24h: não consulta novamente)
       const segunda = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.43',
+        versaoAtual: '10.0.45',
         storage,
         fetchFn: mockFetch,
         agora: agora + 4 * 60 * 60 * 1000,
@@ -232,20 +233,20 @@ describe('compararVersoes e validação de releases', () => {
         chamadasFetch++;
         return {
           ok: true,
-          json: async () => ({ version: '10.0.44', url: 'https://example.com/dist.zip' }),
+          json: async () => ({ version: '10.0.46', url: 'https://example.com/dist.zip' }),
         } as any;
       };
 
-      // Caso 1: App acabou de atualizar para 10.0.43 (consumirConfirmacaoAtualizacao rodou antes na abertura)
+      // Caso 1: App acabou de atualizar para 10.0.45 (consumirConfirmacaoAtualizacao rodou antes na abertura)
       const storagePosUpdate = criarMockStorage({
         versao_instalada_anterior: '10.0.42',
         ultima_checagem_atualizacao_auto: String(agora - 60 * 1000),
       });
-      expect(consumirConfirmacaoAtualizacao('10.0.43', storagePosUpdate)).toBe('10.0.43');
+      expect(consumirConfirmacaoAtualizacao('10.0.45', storagePosUpdate)).toBe('10.0.45');
       expect(storagePosUpdate.getItem('ultima_checagem_atualizacao_auto')).toBe('0');
 
       const resPosUpdate = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.43',
+        versaoAtual: '10.0.45',
         storage: storagePosUpdate,
         fetchFn: mockFetch,
         agora,
@@ -258,7 +259,7 @@ describe('compararVersoes e validação de releases', () => {
         ultima_checagem_atualizacao_auto: String(agora + 3600 * 1000),
       });
       const resFuturo = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.43',
+        versaoAtual: '10.0.45',
         storage: storageFuturo,
         fetchFn: mockFetch,
         agora,
@@ -270,7 +271,7 @@ describe('compararVersoes e validação de releases', () => {
         ultima_checagem_atualizacao_auto: 'invalido',
       });
       const resInvalido = await checarAtualizacaoAuto({
-        versaoAtual: '10.0.43',
+        versaoAtual: '10.0.45',
         storage: storageInvalido,
         fetchFn: mockFetch,
         agora,
@@ -499,9 +500,17 @@ describe('Experiência de Atualização (aviso, progresso, erro e confirmação)
     expect(modal).toContain('Seus dados continuam salvos com segurança');
     expect(modal).toContain('Aguarde a atualização terminar');
     expect(modal).toContain('beforeunload');
-    expect(modal).toContain('registrarAtualizacaoAplicada');
+    expect(modal).toContain('removerBloqueioNavegacao');
+    expect(modal).toContain('permitirNavegacaoAtualizacaoRef');
     expect(modal).toContain('Baixar nova versão');
     expect(modal).toContain('Ver detalhes técnicos');
+
+    // Aplicar ou concluir atualização nunca deve bloquear a navegação com diálogo do navegador
+    expect(deveBloquearNavegacaoAtualizacao('pronto_download')).toBe(false);
+    expect(deveBloquearNavegacaoAtualizacao('baixando')).toBe(true);
+    expect(deveBloquearNavegacaoAtualizacao('baixando', true)).toBe(false);
+    expect(deveBloquearNavegacaoAtualizacao('aplicando')).toBe(false);
+    expect(deveBloquearNavegacaoAtualizacao('concluido')).toBe(false);
   });
 
   it('deve manter Ajustes com versão atual e botão Verificar atualização respondendo certo nos dois casos', () => {

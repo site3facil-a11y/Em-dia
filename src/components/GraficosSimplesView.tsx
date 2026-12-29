@@ -55,20 +55,19 @@ export function calcularComparacaoProximoMes(
 export function calcularResumoMesGraficos(
   mesSelecionado: string,
   evolucaoMensal: DashboardMetrics['evolucaoMensal'],
-  fallback: { totalReceitasMes: number; totalGastosMes: number; saldoMes: number }
+  fallback: { totalReceitasMes: number; totalGastosMes: number; totalAPagarMes: number }
 ) {
   const dadosMesAtual = evolucaoMensal.find((m) => m.mesAno === mesSelecionado);
   const entrou = dadosMesAtual
     ? (dadosMesAtual.receitas ?? fallback.totalReceitasMes)
     : fallback.totalReceitasMes;
   const saiu = dadosMesAtual ? dadosMesAtual.total : fallback.totalGastosMes;
-  const saldo = dadosMesAtual ? entrou - saiu : fallback.saldoMes;
+  const gastoFuturo = dadosMesAtual ? dadosMesAtual.pendente : fallback.totalAPagarMes;
 
   return {
     entrou,
     saiu,
-    saldo,
-    sobrou: saldo >= 0,
+    gastoFuturo,
   };
 }
 
@@ -94,24 +93,23 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
 
   const {
     totalGastosMes,
+    totalAPagarMes,
     totalEconomiasMes,
     reservaAcumuladaTotal,
     totalReceitasMes,
     totalRecebidoMes = 0,
     totalAReceberMes = 0,
-    saldoMes,
     evolucaoMensal,
   } = metrics;
 
   const {
     entrou: entrouResumoMes,
     saiu: saiuResumoMes,
-    saldo: saldoResumoMes,
-    sobrou,
+    gastoFuturo: gastoFuturoResumoMes,
   } = calcularResumoMesGraficos(mesSelecionado, evolucaoMensal, {
     totalReceitasMes,
     totalGastosMes,
-    saldoMes,
+    totalAPagarMes,
   });
 
   // Comparação do próximo mês com o mês atual (usando o mesmo total do gráfico de 5 meses)
@@ -243,7 +241,7 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
         </div>
       </div>
 
-      {/* RESUMO DISCRETO DO MÊS: ENTROU, SAIU, SOBROU/FALTOU COM DETALHAMENTO DE RECEBIDO E A RECEBER */}
+      {/* RESUMO DISCRETO DO MÊS: ENTROU, SAIU, GASTO FUTURO COM DETALHAMENTO DE RECEBIDO E A RECEBER */}
       <div
         data-testid="resumo-entrou-saiu-sobrou"
         className="bg-white/80 dark:bg-slate-900/70 p-3.5 rounded-2xl border border-slate-200/80 dark:border-slate-800/80 space-y-2 text-[11px]"
@@ -273,16 +271,10 @@ export const GraficosSimplesView: React.FC<GraficosSimplesViewProps> = ({
 
           <div className="flex-1 text-right min-w-0">
             <span className="text-[10px] text-slate-400 font-semibold block leading-tight">
-              {sobrou ? 'Sobrou' : 'Faltou'}
+              Gasto futuro
             </span>
-            <strong
-              className={`font-mono font-bold text-xs truncate block ${
-                sobrou
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : 'text-rose-600 dark:text-rose-400'
-              }`}
-            >
-              {formatarMoeda(Math.abs(saldoResumoMes))}
+            <strong className="font-mono font-bold text-indigo-600 dark:text-indigo-400 text-xs truncate block">
+              {formatarMoeda(gastoFuturoResumoMes)}
             </strong>
           </div>
         </div>

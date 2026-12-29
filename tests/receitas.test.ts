@@ -188,7 +188,7 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(lista).toContain('Nova Receita');
   });
 
-  it('exibe o resumo Entrou, Saiu e Sobrou na parte mais baixa da tela de Gráficos, depois dos gráficos', () => {
+  it('exibe o resumo Entrou, Saiu e Gasto futuro na parte mais baixa da tela de Gráficos, depois dos gráficos', () => {
     const graficos = fs.readFileSync(
       path.resolve(process.cwd(), 'src/components/GraficosSimplesView.tsx'),
       'utf-8'
@@ -196,23 +196,26 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     const posGrafico = graficos.indexOf('<GraficoBarras');
     const posResumo = graficos.indexOf('data-testid="resumo-entrou-saiu-sobrou"');
     const posEntrou = graficos.indexOf('Entrou');
-    const posSobrou = graficos.indexOf("sobrou ? 'Sobrou' : 'Faltou'");
+    const posGastoFuturo = graficos.indexOf('Gasto futuro');
 
     expect(posGrafico).toBeGreaterThan(-1);
     expect(posResumo).toBeGreaterThan(posGrafico);
     expect(posEntrou).toBeGreaterThan(posResumo);
-    expect(posSobrou).toBeGreaterThan(posResumo);
+    expect(posGastoFuturo).toBeGreaterThan(posResumo);
     expect(graficos).toContain('totalReceitasMes');
     expect(graficos).toContain('totalRecebidoMes');
     expect(graficos).toContain('totalAReceberMes');
     expect(graficos).toContain('totalGastosMes');
-    expect(graficos).toContain('saldoMes');
+    expect(graficos).toContain('totalAPagarMes');
     expect(graficos).toContain('cartao-comparacao-gastos');
     expect(graficos).toContain('resumo-recebido-a-receber');
     expect(graficos).toContain('ArrowUp');
     expect(graficos).toContain('ArrowDown');
     expect(graficos).toContain('text-emerald-600');
     expect(graficos).toContain('text-rose-600');
+    expect(graficos).not.toContain('Faltou');
+    expect(graficos).not.toContain('Sobrou');
+    expect(graficos).not.toContain('Saldo do mês');
     expect(graficos).not.toContain('Total Pago nos 2 Meses Anteriores');
     expect(graficos).not.toContain('Gastos Futuros');
   });
@@ -379,7 +382,7 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     expect(comp.percentualGastos).toBe('0');
   });
 
-  it('usa somente o mês selecionado no resumo Entrou, Saiu e Faltou com a mesma origem do gráfico de cinco meses', () => {
+  it('usa somente o mês selecionado no resumo Entrou, Saiu e Gasto futuro com a mesma origem do gráfico de cinco meses', () => {
     const evolucaoMensal = [
       { mesAno: '2026-10', label: 'Out/26', pago: 331000, pendente: 0, total: 331000, gastos: 331000, economias: 0, receitas: 0, tipoMes: 'passado' as const },
       { mesAno: '2026-11', label: 'Nov/26', pago: 352600, pendente: 0, total: 352600, gastos: 352600, economias: 0, receitas: 0, tipoMes: 'passado' as const },
@@ -391,30 +394,30 @@ describe('Receitas e migração segura do SQLite (v11 -> v12)', () => {
     const resumo = calcularResumoMesGraficos('2026-12', evolucaoMensal, {
       totalReceitasMes: 0,
       totalGastosMes: 683600,
-      saldoMes: -683600,
+      totalAPagarMes: 352600,
     });
 
     expect(resumo).toEqual({
       entrou: 0,
       saiu: 352600,
-      saldo: -352600,
-      sobrou: false,
+      gastoFuturo: 352600,
     });
 
-    // Quando o mês tem receita própria, calcula apenas com base no mês selecionado
-    const evolucaoComReceita = evolucaoMensal.map((m) =>
-      m.mesAno === '2026-12' ? { ...m, receitas: 400000 } : { ...m, receitas: 300000 }
+    // Quando parte das contas do mês já foi paga e parte segue prevista (pendente)
+    const evolucaoComReceitaEParcial = evolucaoMensal.map((m) =>
+      m.mesAno === '2026-12'
+        ? { ...m, receitas: 400000, pago: 100000, pendente: 252600, total: 352600 }
+        : { ...m, receitas: 300000 }
     );
-    const resumoComReceita = calcularResumoMesGraficos('2026-12', evolucaoComReceita, {
+    const resumoComReceita = calcularResumoMesGraficos('2026-12', evolucaoComReceitaEParcial, {
       totalReceitasMes: 400000,
       totalGastosMes: 683600,
-      saldoMes: -283600,
+      totalAPagarMes: 252600,
     });
     expect(resumoComReceita).toEqual({
       entrou: 400000,
       saiu: 352600,
-      saldo: 47400,
-      sobrou: true,
+      gastoFuturo: 252600,
     });
   });
 });

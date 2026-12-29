@@ -228,7 +228,7 @@ export function montarCopiaSeguranca(
   const agora = opcoes?.agora || new Date();
   const versaoApp =
     opcoes?.versaoApp ||
-    (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.43');
+    (typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : '10.0.45');
 
   return {
     app: 'em-dia',

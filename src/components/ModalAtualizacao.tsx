@@ -66,6 +66,16 @@ function formatarTamanhoBytes(bytes?: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
+export type EtapaAtualizacao = 'pronto_download' | 'baixando' | 'aplicando' | 'concluido';
+
+export function deveBloquearNavegacaoAtualizacao(
+  etapa: EtapaAtualizacao,
+  aplicandoAtualizacao = false
+): boolean {
+  if (aplicandoAtualizacao) return false;
+  return etapa === 'baixando';
+}
+
 export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
   aberto,
   onFechar,
@@ -78,7 +88,7 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
   const releaseNativeBuild = typeof release?.nativeBuild === 'number' ? release.nativeBuild : undefined;
   const exigeNovoApk = Boolean(releaseNativeBuild && releaseNativeBuild > appNativeBuild);
 
-  const [etapa, setEtapa] = useState<'pronto_download' | 'baixando' | 'aplicando' | 'concluido'>('pronto_download');
+  const [etapa, setEtapa] = useState<EtapaAtualizacao>('pronto_download');
   const [bundleBaixado, setBundleBaixado] = useState<any | null>(null);
   const [progresso, setProgresso] = useState<number>(0);
   const [statusTexto, setStatusTexto] = useState<string>('');
@@ -89,6 +99,8 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
   const [avisoNaoNativo, setAvisoNaoNativo] = useState(false);
   const [avisoFechamento, setAvisoFechamento] = useState(false);
   const autoStartDisparadoRef = useRef(false);
+  const permitirNavegacaoAtualizacaoRef = useRef(false);
+  const beforeUnloadListenerRef = useRef<((e: BeforeUnloadEvent) => void) | null>(null);
 
   const novaVersao = release?.version || release?.tag_name || '';
   const versaoExibida = novaVersao ? (novaVersao.startsWith('v') ? novaVersao : `v${novaVersao}`) : '';
@@ -113,33 +125,52 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
   const emAndamento = etapa === 'baixando' || etapa === 'aplicando';
   const atualizando = emAndamento || etapa === 'concluido';
 
-  // Impede fechar a aba/janela no meio do download ou instalação sem aviso
+  const removerBloqueioNavegacao = useCallback(() => {
+    if (typeof window === 'undefined' || !beforeUnloadListenerRef.current) return;
+    window.removeEventListener('beforeunload', beforeUnloadListenerRef.current);
+    beforeUnloadListenerRef.current = null;
+  }, []);
+
+  // Impede fechar a aba/janela apenas durante o download; libera antes de aplicar/reiniciar
   useEffect(() => {
     if (!emAndamento) {
       setAvisoFechamento(false);
+    }
+    if (!deveBloquearNavegacaoAtualizacao(etapa, permitirNavegacaoAtualizacaoRef.current)) {
+      removerBloqueioNavegacao();
       return;
     }
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (permitirNavegacaoAtualizacaoRef.current) return;
       e.preventDefault();
       e.returnValue = '';
     };
+    beforeUnloadListenerRef.current = handleBeforeUnload;
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => {
+      if (beforeUnloadListenerRef.current === handleBeforeUnload) {
+        beforeUnloadListenerRef.current = null;
+      }
       window.removeEventListener('beforeunload', handleBeforeUnload);
     };
-  }, [emAndamento]);
+  }, [emAndamento, etapa, removerBloqueioNavegacao]);
 
   // Reinicia trava de início automático ao fechar o modal
   useEffect(() => {
     if (!aberto) {
       autoStartDisparadoRef.current = false;
+      permitirNavegacaoAtualizacaoRef.current = false;
+      removerBloqueioNavegacao();
       setAvisoFechamento(false);
       setMostrarDetalhesTecnicos(false);
     }
-  }, [aberto]);
+  }, [aberto, removerBloqueioNavegacao]);
 
   const aplicarBundle = useCallback(
     async (bundle: any) => {
+      // Libera navegação imediatamente antes do reload nativo/web da atualização
+      permitirNavegacaoAtualizacaoRef.current = true;
+      removerBloqueioNavegacao();
       setEtapa('aplicando');
       setProgresso(98);
       setStatusTexto('Instalando atualização...');
@@ -156,10 +187,11 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
         }
       }, 700);
     },
-    [novaVersao]
+    [novaVersao, removerBloqueioNavegacao]
   );
 
   const handleAtualizarAgora = useCallback(async () => {
+    permitirNavegacaoAtualizacaoRef.current = false;
     setErro(null);
     setDiagnostico(null);
     setAvisoNaoNativo(false);
@@ -177,6 +209,7 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
         return;
       } catch (err: any) {
         console.error('Erro ao instalar atualização:', err);
+        permitirNavegacaoAtualizacaoRef.current = false;
         setEtapa('pronto_download');
         setErro('Não foi possível concluir a instalação. Seus dados continuam salvos com segurança.');
         setDiagnostico({
@@ -400,6 +433,7 @@ export const ModalAtualizacao: React.FC<ModalAtualizacaoProps> = ({
       await aplicarBundle(finalBundle);
     } catch (err: any) {
       console.error('Erro durante atualização:', err);
+      permitirNavegacaoAtualizacaoRef.current = false;
       setEtapa('pronto_download');
       setProgresso(0);
 
